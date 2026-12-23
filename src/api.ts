@@ -1,0 +1,41 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  ColumnInfo,
+  ConnectParams,
+  DbError,
+  QueryResult,
+  SessionInfo,
+  TableInfo,
+  TablePage,
+} from "./types";
+
+/** A rejected `invoke()` carries whatever the command returned as its error. */
+export function toDbError(error: unknown): DbError {
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const { message, code } = error as DbError;
+    return { message: String(message), code: typeof code === "string" ? code : null };
+  }
+  return { message: typeof error === "string" ? error : String(error), code: null };
+}
+
+export const api = {
+  connect: (params: ConnectParams) => invoke<SessionInfo>("connect_mysql", { params }),
+  disconnect: (sessionId: string) => invoke<void>("disconnect", { sessionId }),
+
+  listTables: (sessionId: string, database: string) =>
+    invoke<TableInfo[]>("list_tables", { sessionId, database }),
+
+  listColumns: (sessionId: string, database: string, table: string) =>
+    invoke<ColumnInfo[]>("list_columns", { sessionId, database, table }),
+
+  fetchTablePage: (
+    sessionId: string,
+    database: string,
+    table: string,
+    offset: number,
+    limit: number,
+  ) => invoke<TablePage>("fetch_table_page", { sessionId, database, table, offset, limit }),
+
+  runSql: (sessionId: string, sql: string) =>
+    invoke<QueryResult>("run_sql", { sessionId, sql }),
+};

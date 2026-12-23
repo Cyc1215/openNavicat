@@ -1,0 +1,72 @@
+/** Mirrors the serde structs in `src-tauri/src/db/mod.rs` (all `rename_all = "camelCase"`). */
+
+export type Cell = string | number | boolean | null;
+
+export interface ResultColumn {
+  name: string;
+  /** Wire type name, e.g. `BIGINT UNSIGNED` or `VARCHAR`. */
+  typeName: string;
+}
+
+export interface QueryResult {
+  columns: ResultColumn[];
+  rows: Cell[][];
+  truncated: boolean;
+  /** Only reported for statements that return no result set. */
+  rowsAffected: number | null;
+  lastInsertId: string | null;
+  elapsedMs: number;
+}
+
+export interface TablePage {
+  columns: ResultColumn[];
+  rows: Cell[][];
+  /** A string when the count does not fit a JS number. */
+  totalRows: number | string;
+  elapsedMs: number;
+}
+
+export interface SessionInfo {
+  sessionId: string;
+  serverVersion: string;
+  databases: string[];
+  currentDatabase: string | null;
+}
+
+export interface TableInfo {
+  name: string;
+  /** `BASE TABLE` or `VIEW`. */
+  kind: string;
+  engine: string | null;
+  /** The server's estimate, not an exact count. */
+  tableRows: number | null;
+  comment: string | null;
+}
+
+export interface ColumnInfo {
+  name: string;
+  ordinal: number;
+  defaultValue: string | null;
+  nullable: boolean;
+  columnType: string;
+  key: string;
+  extra: string;
+  comment: string;
+}
+
+export type SslMode = "preferred" | "disabled" | "required";
+
+export interface ConnectParams {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  database: string | null;
+  sslMode: SslMode;
+}
+
+export interface DbError {
+  message: string;
+  /** The database error code (e.g. "1064") when the server reported one. */
+  code: string | null;
+}
