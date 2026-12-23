@@ -266,6 +266,12 @@ export default function App() {
     setActiveConnectionId(profile.id);
     setShowConnectionInfo(false);
     setSelectedDatabases((prev) => ({ ...prev, [profile.id]: database }));
+    nonceRef.current += 1;
+    setViewRequests((prev) => ({
+      ...prev,
+      [profile.id]: { kind: "objects", database, nonce: nonceRef.current },
+    }));
+    setActiveTable((prev) => (prev?.connectionId === profile.id ? null : prev));
     if (expanding && !tree.tablesByDatabase[database]) {
       void loadTables(profile.id, database, sessionId);
     }

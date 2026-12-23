@@ -40,6 +40,8 @@ export interface TableInfo {
   engine: string | null;
   /** The server's estimate, not an exact count. */
   tableRows: number | null;
+  dataLength: number | null;
+  updateTime: string | null;
   comment: string | null;
 }
 

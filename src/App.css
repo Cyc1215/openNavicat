@@ -1861,3 +1861,117 @@ html[data-theme="light"] .font-preview {
   background: #f7f8fa;
   border-color: #e2e5ec;
 }
+
+.tab-objects {
+  gap: 6px;
+}
+
+.objects-tab-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: rgba(116, 185, 255, 0.18);
+  stroke: #74b9ff;
+  stroke-width: 1.2;
+}
+
+.objects-toolbar {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.objects-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.objects-actions button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+}
+
+.objects-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.objects-db-label {
+  font-size: calc(12px * var(--font-scale));
+}
+
+.objects-filter {
+  width: 220px;
+  height: 26px;
+  padding: 0 8px;
+  background: #1f2023;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text);
+}
+
+.objects-filter:focus {
+  border-color: var(--accent);
+}
+
+html[data-theme="light"] .objects-filter {
+  background: #ffffff;
+  color: #1f2328;
+}
+
+table.grid.objects-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 980px;
+  font-family: inherit;
+}
+
+table.grid.objects-table col.obj-col-name {
+  width: 260px;
+}
+table.grid.objects-table col.obj-col-rows {
+  width: 110px;
+}
+table.grid.objects-table col.obj-col-size {
+  width: 110px;
+}
+table.grid.objects-table col.obj-col-engine {
+  width: 90px;
+}
+table.grid.objects-table col.obj-col-time {
+  width: 170px;
+}
+
+table.grid.objects-table th,
+table.grid.objects-table td {
+  max-width: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  user-select: none;
+}
+
+table.grid.objects-table th.numeric {
+  text-align: right;
+}
+
+table.grid tbody tr.row-selected td,
+table.grid tbody tr.row-selected:hover td:not(.row-number) {
+  background: var(--selection);
+}
+
+.objects-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.objects-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

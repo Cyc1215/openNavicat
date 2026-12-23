@@ -73,6 +73,8 @@ pub struct TableInfo {
     pub engine: Option<String>,
     /// The server's estimate, not an exact count.
     pub table_rows: Option<u64>,
+    pub data_length: Option<u64>,
+    pub update_time: Option<String>,
     pub comment: Option<String>,
 }
 
@@ -266,7 +268,8 @@ pub async fn list_tables(pool: &MySqlPool, database: &str) -> Result<Vec<TableIn
     let rows = sqlx::query(
         "SELECT CONVERT(table_name USING utf8mb4) AS table_name, \
          CONVERT(table_type USING utf8mb4) AS table_type, \
-         CONVERT(engine USING utf8mb4) AS engine, table_rows, \
+         CONVERT(engine USING utf8mb4) AS engine, table_rows, data_length, \
+         CONVERT(DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s') USING utf8mb4) AS update_time, \
          CONVERT(table_comment USING utf8mb4) AS table_comment \
          FROM information_schema.tables \
          WHERE table_schema = ? AND table_type IN ('BASE TABLE', 'VIEW') \
@@ -283,7 +286,9 @@ pub async fn list_tables(pool: &MySqlPool, database: &str) -> Result<Vec<TableIn
                 kind: text_cell(row, 1)?,
                 engine: opt_text_cell(row, 2)?,
                 table_rows: opt_count_cell(row, 3)?,
-                comment: opt_text_cell(row, 4)?,
+                data_length: opt_count_cell(row, 4)?,
+                update_time: opt_text_cell(row, 5)?,
+                comment: opt_text_cell(row, 6)?,
             })
         })
         .collect()

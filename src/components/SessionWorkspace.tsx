@@ -6,6 +6,7 @@ import type {
   IndexInfo,
   QueryResult,
   SessionInfo,
+  TableInfo,
   TablePage,
 } from "../types";
 import ColumnsTable from "./ColumnsTable";
@@ -29,7 +30,10 @@ type TabItem =
 
 export type ViewRequest =
   | { kind: "sql"; nonce: number; sql?: string }
+  | { kind: "objects"; database: string; nonce: number }
   | { kind: "table"; database: string; table: string; tab?: TableTab; nonce: number };
+
+const OBJECTS_TAB_ID = "objects";
 
 type Load<T> =
   | { status: "idle" }
@@ -141,7 +145,7 @@ export default function SessionWorkspace({
 
   const [{ tabs, activeTabId }, setTabState] = useState<{
     tabs: TabItem[];
-    activeTabId: number | null;
+    activeTabId: number | typeof OBJECTS_TAB_ID | null;
   }>(() => {
     const first: TabItem =
       viewRequest?.kind === "table"
@@ -160,7 +164,10 @@ export default function SessionWorkspace({
             title: "查询 1",
             initialSql: viewRequest?.kind === "sql" ? (viewRequest.sql ?? "") : "",
           };
-    return { tabs: [first], activeTabId: first.id };
+    return {
+      tabs: [first],
+      activeTabId: viewRequest?.kind === "objects" ? OBJECTS_TAB_ID : first.id,
+    };
   });
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);
@@ -174,6 +181,11 @@ export default function SessionWorkspace({
     if (viewRequest.kind === "sql") {
       const created = makeSqlTab(viewRequest.sql ?? "");
       setTabState((prev) => ({ tabs: [...prev.tabs, created], activeTabId: created.id }));
+      return;
+    }
+
+    if (viewRequest.kind === "objects") {
+      setTabState((prev) => ({ ...prev, activeTabId: OBJECTS_TAB_ID }));
       return;
     }
 
@@ -205,26 +217,38 @@ export default function SessionWorkspace({
   }, [viewRequest]);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
+  const objectsActive = activeTabId === OBJECTS_TAB_ID;
 
   useEffect(() => {
     onActiveTableChange(
       profileId,
-      activeTab?.kind === "table"
+      !objectsActive && activeTab?.kind === "table"
         ? { database: activeTab.database, table: activeTab.table }
         : null,
     );
-  }, [activeTab, profileId, onActiveTableChange]);
+  }, [activeTab, objectsActive, profileId, onActiveTableChange]);
 
   function addEmptySqlTab() {
     const created = makeSqlTab("");
     setTabState((prev) => ({ tabs: [...prev.tabs, created], activeTabId: created.id }));
   }
 
+  function openTableFromObjects(database: string, table: string) {
+    setTabState((prev) => {
+      const existing = prev.tabs.find(
+        (tab) => tab.kind === "table" && tab.database === database && tab.table === table,
+      );
+      if (existing) return { ...prev, activeTabId: existing.id };
+      const created = makeTableTab(database, table);
+      return { tabs: [...prev.tabs, created], activeTabId: created.id };
+    });
+  }
+
   function closeTab(tabId: number) {
     setTabState((prev) => {
       const closingIndex = prev.tabs.findIndex((tab) => tab.id === tabId);
       const remaining = prev.tabs.filter((tab) => tab.id !== tabId);
-      if (remaining.length === 0) return { tabs: [], activeTabId: null };
+      if (remaining.length === 0) return { tabs: [], activeTabId: OBJECTS_TAB_ID };
       if (prev.activeTabId !== tabId) return { ...prev, tabs: remaining };
       const nextActive = remaining[Math.min(Math.max(closingIndex, 0), remaining.length - 1)];
       return { tabs: remaining, activeTabId: nextActive.id };
@@ -235,6 +259,16 @@ export default function SessionWorkspace({
     <main className="content">
       <div className="tab-bar">
         <div className="tabs-scroll">
+          <div
+            className={`tab tab-objects${objectsActive ? " active" : ""}`}
+            onClick={() => setTabState((prev) => ({ ...prev, activeTabId: OBJECTS_TAB_ID }))}
+          >
+            <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+              <path d="M2.5 6h11M6 6v7.5" />
+            </svg>
+            <span>对象</span>
+          </div>
           {tabs.map((tab) => (
             <div
               key={tab.id}
@@ -289,7 +323,7 @@ export default function SessionWorkspace({
         </button>
       </div>
 
-      {!activeTab && (
+      {!activeTab && !objectsActive && (
         <div className="tabs-empty">
           <p className="muted">所有标签页已关闭</p>
           <button className="primary" onClick={addEmptySqlTab}>
@@ -298,8 +332,25 @@ export default function SessionWorkspace({
         </div>
       )}
 
+      <div
+        style={{
+          display: objectsActive ? "flex" : "none",
+          flexDirection: "column",
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+        }}
+      >
+        <ObjectsPane
+          sessionId={session.sessionId}
+          database={selectedDatabase}
+          refreshSignal={refreshSignal}
+          onOpenTable={openTableFromObjects}
+        />
+      </div>
+
       {tabs.map((tab) => {
-        const visible = tab.id === activeTab?.id;
+        const visible = !objectsActive && tab.id === activeTab?.id;
         return (
           <div
             key={tab.id}
@@ -525,6 +576,155 @@ function TableTabPane({
           <Status load={indexLoad} describe={(indexes) => `${indexes.length} 个索引`} />
           {indexLoad.status === "done" && <IndexTable indexes={indexLoad.data} />}
         </>
+      )}
+    </section>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  for (const unit of units) {
+    if (value < 1024 || unit === "TB") {
+      return `${value >= 10 || unit === "KB" ? Math.round(value) : value.toFixed(1)} ${unit}`;
+    }
+    value /= 1024;
+  }
+  return `${bytes} B`;
+}
+
+function ObjectsPane({
+  sessionId,
+  database,
+  refreshSignal,
+  onOpenTable,
+}: {
+  sessionId: string;
+  database: string;
+  refreshSignal: string;
+  onOpenTable: (database: string, table: string) => void;
+}) {
+  const [load, setLoad] = useState<Load<TableInfo[]>>(IDLE);
+  const [keyword, setKeyword] = useState("");
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedName(null);
+  }, [database]);
+
+  useEffect(() => {
+    if (!database) return;
+    let cancelled = false;
+    setLoad({ status: "loading" });
+    api
+      .listTables(sessionId, database)
+      .then((data) => {
+        if (!cancelled) setLoad({ status: "done", data });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoad({ status: "error", error: toDbError(error) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, database, refreshSignal]);
+
+  const all = load.status === "done" ? load.data : [];
+  const kw = keyword.trim().toLowerCase();
+  const filtered = kw
+    ? all.filter(
+        (table) =>
+          table.name.toLowerCase().includes(kw) || (table.comment ?? "").toLowerCase().includes(kw),
+      )
+    : all;
+  const selectedRow = filtered.find((table) => table.name === selectedName) ?? null;
+
+  return (
+    <section className="pane">
+      <div className="pane-toolbar objects-toolbar">
+        <div className="objects-actions">
+          <button
+            disabled={!selectedRow}
+            onClick={() => selectedRow && onOpenTable(database, selectedRow.name)}
+          >
+            打开表
+          </button>
+          <span className="muted objects-db-label">{database || "未选择数据库"}</span>
+        </div>
+        <input
+          className="objects-filter"
+          placeholder="筛选表名或注释…"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+        />
+      </div>
+      <Status load={load} describe={(tables) => `${tables.length} 个对象`} />
+      {load.status === "done" && (
+        <div className="grid-scroll">
+          <table className="grid objects-table">
+            <colgroup>
+              <col className="obj-col-name" />
+              <col className="obj-col-rows" />
+              <col className="obj-col-size" />
+              <col className="obj-col-engine" />
+              <col className="obj-col-time" />
+              <col className="obj-col-comment" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>名</th>
+                <th className="numeric">行</th>
+                <th className="numeric">数据长度</th>
+                <th>引擎</th>
+                <th>修改日期</th>
+                <th>注释</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((table) => (
+                <tr
+                  key={table.name}
+                  className={table.name === selectedName ? "row-selected" : undefined}
+                  onClick={() => setSelectedName(table.name)}
+                  onDoubleClick={() => onOpenTable(database, table.name)}
+                  title="双击打开表"
+                >
+                  <td>
+                    <span className="objects-name-cell">
+                      <svg
+                        className={`tree-icon table-icon${table.kind === "VIEW" ? " view" : ""}`}
+                        viewBox="0 0 16 16"
+                        aria-hidden="true"
+                      >
+                        <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+                        <path d="M2.5 6h11M6 6v7.5" />
+                      </svg>
+                      <span className="objects-name-text" title={table.name}>
+                        {table.name}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="numeric">{table.tableRows ?? ""}</td>
+                  <td className="numeric">{table.dataLength !== null ? formatBytes(table.dataLength) : ""}</td>
+                  <td>{table.engine ?? ""}</td>
+                  <td>{table.updateTime ?? ""}</td>
+                  <td className="objects-comment" title={table.comment ?? ""}>
+                    {table.comment ?? ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {filtered.length === 0 && (
+            <div className="empty-state">{kw ? "没有匹配的表" : "该数据库下没有表"}</div>
+          )}
+        </div>
+      )}
+      {load.status === "done" && (
+        <div className="status-line">
+          共 {filtered.length} 个{kw ? `（全部 ${all.length} 个）` : ""} · 双击打开表
+        </div>
       )}
     </section>
   );
