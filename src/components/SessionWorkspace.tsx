@@ -137,15 +137,13 @@ export default function SessionWorkspace({
   onRefreshTables,
 }: Props) {
   const nextIdRef = useRef(2);
-  const querySeqRef = useRef(viewRequest?.kind === "sql" ? 1 : 0);
 
   function makeSqlTab(sqlText: string): TabItem {
     nextIdRef.current += 1;
-    querySeqRef.current += 1;
     return {
       id: nextIdRef.current,
       kind: "sql",
-      title: `查询 ${querySeqRef.current}`,
+      title: "查询",
       initialSql: sqlText,
     };
   }
@@ -181,7 +179,7 @@ export default function SessionWorkspace({
         : {
             id: 1,
             kind: "sql",
-            title: "查询 1",
+            title: "查询",
             initialSql: viewRequest?.kind === "sql" ? (viewRequest.sql ?? "") : "",
           };
     return {
@@ -338,6 +336,12 @@ export default function SessionWorkspace({
               onContextMenu={(e) => openTabMenu(e, tab.id)}
             >
               {tab.kind === "sql" && <span className="tab-query-icon">ƒ</span>}
+              {tab.kind === "table" && (
+                <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+                  <path d="M2.5 6h11M6 6v7.5" />
+                </svg>
+              )}
               <span>{tab.title}</span>
               <button
                 className="tab-close"
