@@ -138,6 +138,7 @@ export default function Sidebar({
 }: Props) {
   const [filter, setFilter] = useState("");
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [selectedTableRow, setSelectedTableRow] = useState<string | null>(null);
 
   const treesRef = useRef(trees);
   treesRef.current = trees;
@@ -340,10 +341,14 @@ export default function Sidebar({
                               )}
                               {tables?.status === "done" &&
                                 filteredTables.map((table) => {
-                                  const tableActive =
-                                    activeTable?.connectionId === profile.id &&
-                                    activeTable.database === database &&
-                                    activeTable.table === table.name;
+                                  const tableKey = `${profile.id}\u{1}${database}\u{1}${table.name}`;
+                                  const tableActive = selectedTableRow
+                                    ? selectedTableRow === tableKey
+                                    : Boolean(
+                                        activeTable?.connectionId === profile.id &&
+                                          activeTable.database === database &&
+                                          activeTable.table === table.name,
+                                      );
                                   return (
                                     <button
                                       key={table.name}
@@ -356,8 +361,12 @@ export default function Sidebar({
                                           : ""
                                       }`}
                                       title={table.comment || table.name}
-                                      onClick={() => onOpenTable(profile.id, database, table.name)}
-                                      onContextMenu={(e) => openTableMenu(e, profile, database, table.name)}
+                                      onClick={() => setSelectedTableRow(tableKey)}
+                                      onDoubleClick={() => onOpenTable(profile.id, database, table.name)}
+                                      onContextMenu={(e) => {
+                                        setSelectedTableRow(tableKey);
+                                        openTableMenu(e, profile, database, table.name);
+                                      }}
                                     >
                                       <TableIcon view={table.kind === "VIEW"} />
                                       <span className="node-text">{table.name}</span>
