@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, toDbError } from "./api";
 import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
+import ConnectionInfo from "./components/ConnectionInfo";
 import SessionWorkspace, { type ViewRequest } from "./components/SessionWorkspace";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
@@ -27,6 +28,7 @@ export default function App() {
   const [refreshTokens, setRefreshTokens] = useState<Record<string, number>>({});
   const [modal, setModal] = useState<{ initial: ConnectionProfile | null } | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const [showConnectionInfo, setShowConnectionInfo] = useState(false);
 
   const treesRef = useRef(trees);
   const profilesRef = useRef(profiles);
@@ -167,6 +169,7 @@ export default function App() {
   async function handleModalSubmit(profile: ConnectionProfile) {
     const existing = treesRef.current[profile.id]?.session;
     await connectSession(profile, Boolean(existing));
+    setShowConnectionInfo(false);
     setProfiles((prev) =>
       prev.some((item) => item.id === profile.id)
         ? prev.map((item) => (item.id === profile.id ? profile : item))
@@ -182,16 +185,16 @@ export default function App() {
     }
   }
 
-  const handleSelectConnection = useCallback(
-    (profileId: string) => {
-      const tree = treesRef.current[profileId];
-      if (tree?.session) setActiveConnectionId(profileId);
-    },
-    [],
-  );
+  const handleSelectConnection = useCallback((profileId: string) => {
+    setActiveConnectionId(profileId);
+    setShowConnectionInfo(true);
+    setActiveTable((prev) => (prev && prev.connectionId !== profileId ? null : prev));
+  }, []);
 
   const handleOpenConnection = useCallback(
     (profile: ConnectionProfile) => {
+      setActiveConnectionId(profile.id);
+      setShowConnectionInfo(false);
       void connectSession(profile).catch(() => undefined);
     },
     [connectSession],
@@ -252,6 +255,7 @@ export default function App() {
       expandedDatabases: { ...current.expandedDatabases, [database]: expanding },
     }));
     setActiveConnectionId(profile.id);
+    setShowConnectionInfo(false);
     setSelectedDatabases((prev) => ({ ...prev, [profile.id]: database }));
     if (expanding && !tree.tablesByDatabase[database]) {
       void loadTables(profile.id, database, sessionId);
@@ -266,6 +270,7 @@ export default function App() {
     setActiveConnectionId(profileId);
     setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
     setViewRequests((prev) => ({ ...prev, [profileId]: request }));
+    setShowConnectionInfo(false);
     setActiveTable({ connectionId: profileId, database, table });
     patchTree(profileId, (tree) => ({
       ...tree,
@@ -280,6 +285,7 @@ export default function App() {
     }
     nonceRef.current += 1;
     const nonce = nonceRef.current;
+    setShowConnectionInfo(false);
     setViewRequests((prev) => ({ ...prev, [activeConnectionId]: { kind: "sql", nonce } }));
     setActiveTable((prev) => (prev?.connectionId === activeConnectionId ? null : prev));
   }
@@ -368,9 +374,13 @@ export default function App() {
           <div className="active-target">
             <span className="status-dot" />
             <span className="target-name">{activeProfile.name}</span>
+            <span className="target-detail">{activeSession.serverVersion}</span>
             <span className="target-detail">
               {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
             </span>
+            <button className="ghost" onClick={() => setShowConnectionInfo(true)}>
+              信息
+            </button>
             <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
               断开
             </button>
@@ -402,7 +412,7 @@ export default function App() {
           onOpenTable={handleOpenTable}
         />
 
-        {activeSession && activeProfile ? (
+        {activeSession && activeProfile && !showConnectionInfo ? (
           <SessionWorkspace
             key={activeSession.sessionId}
             profileId={activeProfile.id}
@@ -427,23 +437,28 @@ export default function App() {
               }
             }}
           />
+        ) : activeProfile ? (
+          <ConnectionInfo
+            profile={activeProfile}
+            tree={activeTree ?? emptyTreeState()}
+            selectedDatabase={selectedDatabase}
+            onConnect={() => {
+              void connectSession(activeProfile).catch(() => undefined);
+            }}
+            onOpenWorkspace={() => {
+              handleNewQuery();
+            }}
+            onDisconnect={() => void handleDisconnect(activeProfile.id)}
+            onEdit={() => setModal({ initial: activeProfile })}
+            onNewConnection={() => setModal({ initial: null })}
+          />
         ) : (
           <main className="welcome-pane">
             <div className="welcome-card">
-              <h2>{activeProfile && !activeSession ? `“${activeProfile.name}”未连接` : "开始使用 openNavicat"}</h2>
+              <h2>开始使用 openNavicat</h2>
               <p>
                 左侧可同时保存和展开多个 MySQL 连接。点击顶部“连接 → MySQL...”新建连接，或双击下方已保存的连接直接打开。
               </p>
-              {activeProfile && !activeSession && (
-                <div className="welcome-actions">
-                  <button className="primary" onClick={() => handleOpenConnection(activeProfile)}>
-                    重新连接 {activeProfile.name}
-                  </button>
-                  <button className="secondary-button" onClick={() => setModal({ initial: activeProfile })}>
-                    编辑连接
-                  </button>
-                </div>
-              )}
               {profiles.length > 0 && (
                 <div className="quick-list">
                   {profiles.map((profile) => {
@@ -463,11 +478,14 @@ export default function App() {
                           </button>
                           <button
                             className="primary"
-                            onClick={() =>
-                              online
-                                ? setActiveConnectionId(profile.id)
-                                : handleOpenConnection(profile)
-                            }
+                            onClick={() => {
+                              if (online) {
+                                setActiveConnectionId(profile.id);
+                                setShowConnectionInfo(true);
+                              } else {
+                                handleOpenConnection(profile);
+                              }
+                            }}
                           >
                             {online ? "切换" : "连接"}
                           </button>
@@ -488,6 +506,7 @@ export default function App() {
       <footer className="statusbar">
         <span>{connectedCount} 个连接已连接</span>
         <span>{profiles.length} 个已保存连接</span>
+        {activeSession && <span>服务端版本：{activeSession.serverVersion}</span>}
         {activeSession && activeSession.currentDatabase && <span>默认库：{activeSession.currentDatabase}</span>}
       </footer>
 
