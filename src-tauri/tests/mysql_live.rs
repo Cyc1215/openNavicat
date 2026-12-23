@@ -70,12 +70,10 @@ async fn round_trips_values_and_metadata() {
 async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     let table = format!("{}.{}", db::quote_ident(schema), db::quote_ident("probe"));
 
-    let created = db::run_sql(pool, &format!("CREATE SCHEMA {}", db::quote_ident(schema))).await?;
+    let created = db::run_sql(pool, None, &format!("CREATE SCHEMA {}", db::quote_ident(schema))).await?;
     assert_eq!(created.rows_affected, Some(0));
 
-    db::run_sql(
-        pool,
-        &format!(
+    db::run_sql(pool, None, &format!(
             r#"
             CREATE TABLE {table} (
                 id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
@@ -103,17 +101,13 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     )
     .await?;
 
-    let inserted = db::run_sql(
-        pool,
-        &format!("INSERT INTO {table} (id) VALUES (1), (2), (3), (4)"),
+    let inserted = db::run_sql(pool, None, &format!("INSERT INTO {table} (id) VALUES (1), (2), (3), (4)"),
     )
     .await?;
     assert_eq!(inserted.rows_affected, Some(4));
     assert_eq!(inserted.last_insert_id.as_deref(), Some("1"));
 
-    let rich = db::run_sql(
-        pool,
-        &format!(
+    let rich = db::run_sql(pool, None, &format!(
             "INSERT INTO {table} (id, big_signed, big_unsigned, tiny_signed, tiny_unsigned, flag, \
              price, ratio, day, moment, stamp, span, negative, body, doc, label, note, made) VALUES (\
                 18446744073709551615, -9223372036854775808, 18446744073709551615, -128, 255, TRUE, \
@@ -126,7 +120,7 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     assert_eq!(rich.rows_affected, Some(1));
     assert_eq!(rich.last_insert_id.as_deref(), Some("5"));
 
-    let result = db::run_sql(pool, &format!("SELECT * FROM {table} ORDER BY id")).await?;
+    let result = db::run_sql(pool, None, &format!("SELECT * FROM {table} ORDER BY id")).await?;
     assert_eq!(result.rows.len(), 5);
     assert!(!result.truncated);
 
@@ -176,18 +170,14 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     assert_eq!(tail.rows.len(), 1);
 
     // Zero-row results have no row to take the column list from.
-    let none = db::run_sql(
-        pool,
-        &format!("SELECT id, label FROM {table} WHERE id = 999"),
+    let none = db::run_sql(pool, None, &format!("SELECT id, label FROM {table} WHERE id = 999"),
     )
     .await?;
     assert!(none.rows.is_empty());
     assert_eq!(names(&none.columns), ["id", "label"]);
     assert_eq!(none.columns[1].type_name, "VARCHAR");
 
-    db::run_sql(
-        pool,
-        &format!(
+    db::run_sql(pool, None, &format!(
             "CREATE TABLE {}.{} (a INT, b VARCHAR(10))",
             db::quote_ident(schema),
             db::quote_ident("empty")
@@ -198,14 +188,12 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     assert!(empty.rows.is_empty());
     assert_eq!(names(&empty.columns), ["a", "b"]);
 
-    let updated = db::run_sql(
-        pool,
-        &format!("UPDATE {table} SET label = 'x' WHERE id < 3"),
+    let updated = db::run_sql(pool, None, &format!("UPDATE {table} SET label = 'x' WHERE id < 3"),
     )
     .await?;
     assert_eq!(updated.rows_affected, Some(2));
 
-    let error = db::run_sql(pool, "SELEC 1").await.unwrap_err();
+    let error = db::run_sql(pool, None, "SELEC 1").await.unwrap_err();
     assert_eq!(error.code.as_deref(), Some("1064"));
 
     let databases = db::list_databases(pool).await?;
@@ -227,17 +215,55 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     assert_eq!(columns[2].name, "big_signed");
     assert!(columns[2].nullable);
 
-    db::run_sql(
-        pool,
-        &format!("UPDATE {table} SET bin_label = '二进制排序文本' WHERE id = 1"),
+    db::run_sql(pool, None, &format!("UPDATE {table} SET bin_label = '二进制排序文本' WHERE id = 1"),
     )
     .await?;
-    let bin_result = db::run_sql(pool, &format!("SELECT bin_label FROM {table} WHERE id = 1")).await?;
+    let bin_result = db::run_sql(pool, None, &format!("SELECT bin_label FROM {table} WHERE id = 1")).await?;
     assert_eq!(cell(&bin_result, 0, "bin_label")?, &json!("二进制排序文本"));
     let bin_page = db::fetch_table_page(pool, schema, "probe", 0, 1).await?;
     let bin_col = bin_page.columns.iter().find(|c| c.name == "bin_label").unwrap();
     assert_eq!(bin_col.type_name, "VARCHAR");
     assert!(bin_page.rows.iter().any(|row| row[19] == json!("二进制排序文本")));
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn compare_schema_syncs_tables_columns_and_indexes() -> TestResult<()> {
+    let Some(pool) = open_pool().await else {
+        return Ok(());
+    };
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let src_db = format!("open_navicat_sync_src_{nanos:x}");
+    let tgt_db = format!("open_navicat_sync_tgt_{nanos:x}");
+
+    let result: TestResult<()> = async {
+        db::run_sql(&pool, None, &format!("CREATE DATABASE `{src_db}`")).await?;
+        db::run_sql(&pool, None, &format!("CREATE DATABASE `{tgt_db}`")).await?;
+
+        db::run_sql(&pool, None, &format!("CREATE TABLE `{src_db}`.new_t (id int PRIMARY KEY, name varchar(32) NOT NULL DEFAULT 'a') ENGINE=InnoDB")).await?;
+        db::run_sql(&pool, None, &format!("CREATE TABLE `{src_db}`.changed_t (id int PRIMARY KEY, added_col varchar(20) DEFAULT NULL, mod_col bigint NOT NULL, KEY idx_added (added_col)) ENGINE=InnoDB")).await?;
+        db::run_sql(&pool, None, &format!("CREATE TABLE `{tgt_db}`.changed_t (id int PRIMARY KEY, old_col varchar(5), mod_col int DEFAULT '1') ENGINE=InnoDB")).await?;
+        db::run_sql(&pool, None, &format!("CREATE TABLE `{tgt_db}`.extra_t (id int PRIMARY KEY) ENGINE=InnoDB")).await?;
+
+        let diffs = db::sync::compare_schema(&pool, &src_db, &pool, &tgt_db).await?;
+        assert_eq!(diffs.len(), 3);
+        for diff in &diffs {
+            for sql in &diff.statements {
+                db::run_sql(&pool, Some(&tgt_db), sql.as_str()).await?;
+            }
+        }
+        let after = db::sync::compare_schema(&pool, &src_db, &pool, &tgt_db).await?;
+        assert!(after.iter().all(|d| d.kind != db::sync::DiffKind::Create && d.kind != db::sync::DiffKind::Alter));
+        Ok(())
+    }
+    .await;
+
+    let _ = db::run_sql(&pool, None, &format!("DROP DATABASE IF EXISTS `{src_db}`")).await;
+    let _ = db::run_sql(&pool, None, &format!("DROP DATABASE IF EXISTS `{tgt_db}`")).await;
+    result?;
     Ok(())
 }

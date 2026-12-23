@@ -1,5 +1,6 @@
 //! MySQL sessions, schema metadata and statement execution.
 
+pub mod sync;
 pub mod value;
 
 use std::collections::HashMap;
@@ -32,7 +33,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectParams {
     pub host: String,
@@ -45,7 +46,7 @@ pub struct ConnectParams {
     pub ssl_mode: SslMode,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SslMode {
     /// Encrypt when the server offers it, which is what most local servers expect.

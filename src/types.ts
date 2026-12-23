@@ -94,3 +94,16 @@ export interface DbError {
   /** The database error code (e.g. "1064") when the server reported one. */
   code: string | null;
 }
+
+export type SchemaDiffKind = "create" | "alter" | "drop" | "same";
+
+export interface TableDiff {
+  name: string;
+  kind: SchemaDiffKind;
+  statements: string[];
+}
+
+export interface SyncExecOutcome {
+  ok: boolean;
+  error: string | null;
+}

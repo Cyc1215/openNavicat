@@ -30,6 +30,7 @@ export default function App() {
   const [refreshTokens, setRefreshTokens] = useState<Record<string, number>>({});
   const [modal, setModal] = useState<{ initial: ConnectionProfile | null } | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -38,6 +39,7 @@ export default function App() {
   const profilesRef = useRef(profiles);
   const nonceRef = useRef(1);
   const connectMenuRef = useRef<HTMLDivElement>(null);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     profilesRef.current = profiles;
@@ -50,12 +52,17 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    if (!connectMenuOpen) return;
+    if (!connectMenuOpen && !toolsMenuOpen) return;
     function onPointerDown(event: MouseEvent) {
-      if (!connectMenuRef.current?.contains(event.target as Node)) setConnectMenuOpen(false);
+      const target = event.target as Node;
+      if (!connectMenuRef.current?.contains(target)) setConnectMenuOpen(false);
+      if (!toolsMenuRef.current?.contains(target)) setToolsMenuOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setConnectMenuOpen(false);
+      if (event.key === "Escape") {
+        setConnectMenuOpen(false);
+        setToolsMenuOpen(false);
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -63,7 +70,7 @@ export default function App() {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [connectMenuOpen]);
+  }, [connectMenuOpen, toolsMenuOpen]);
 
   const updateTrees = useCallback(
     (updater: (prev: Record<string, ConnectionTreeState>) => Record<string, ConnectionTreeState>) => {
@@ -402,6 +409,39 @@ export default function App() {
                 }}
               >
                 <span className="menu-db-dot" /> MySQL...
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="connect-menu-wrap" ref={toolsMenuRef}>
+          <button
+            className={`ribbon-button${toolsMenuOpen ? " active" : ""}`}
+            title={profiles.length === 0 ? "请先新建连接" : "结构同步等工具"}
+            onClick={() => setToolsMenuOpen((open) => !open)}
+          >
+            <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.4-2.4z" />
+            </svg>
+            <span className="ribbon-label">
+              工具 <span className="caret">▾</span>
+            </span>
+          </button>
+          {toolsMenuOpen && (
+            <div className="dropdown-menu">
+              <button
+                disabled={profiles.length === 0}
+                onClick={() => {
+                  setToolsMenuOpen(false);
+                  void api
+                    .openStructureSyncWindow()
+                    .catch((reason) => window.alert(toDbError(reason).message));
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.4-2.4z" />
+                </svg>
+                结构同步...
               </button>
             </div>
           )}

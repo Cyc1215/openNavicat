@@ -98,6 +98,64 @@ async fn run_sql(
     db::run_sql(&pool, database.as_deref(), &sql).await
 }
 
+#[tauri::command]
+async fn list_databases_for_params(params: ConnectParams) -> Result<Vec<String>, DbError> {
+    db::sync::list_databases_direct(&params).await
+}
+
+#[tauri::command]
+async fn compare_schema(
+    source_params: ConnectParams,
+    source_database: String,
+    target_params: ConnectParams,
+    target_database: String,
+) -> Result<Vec<db::sync::TableDiff>, DbError> {
+    db::sync::compare_schema_direct(
+        &source_params,
+        &source_database,
+        &target_params,
+        &target_database,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn execute_schema_sync(
+    target_params: ConnectParams,
+    target_database: String,
+    statements: Vec<String>,
+) -> Result<Vec<db::sync::SyncExecOutcome>, DbError> {
+    db::sync::execute_sync(&target_params, &target_database, statements).await
+}
+
+#[tauri::command]
+async fn open_structure_sync_window(app: tauri::AppHandle) -> Result<(), DbError> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    if let Some(window) = app.get_webview_window("structure-sync") {
+        let _ = window.unminimize();
+        window
+            .set_focus()
+            .map_err(|error| DbError::new(error.to_string()))?;
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(
+        &app,
+        "structure-sync",
+        WebviewUrl::App("sync.html".into()),
+    )
+    .title("结构同步 - openNavicat")
+    .inner_size(1080.0, 780.0)
+    .min_inner_size(880.0, 620.0)
+    .build()
+    .map_err(|error| DbError::new(error.to_string()))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_structure_sync_window(window: tauri::WebviewWindow) -> Result<(), DbError> {
+    window.close().map_err(|error| DbError::new(error.to_string()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -112,7 +170,12 @@ pub fn run() {
             list_database_columns,
             list_indexes,
             fetch_table_page,
-            run_sql
+            run_sql,
+            list_databases_for_params,
+            compare_schema,
+            execute_schema_sync,
+            open_structure_sync_window,
+            close_structure_sync_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

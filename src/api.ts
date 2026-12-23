@@ -6,7 +6,9 @@ import type {
   IndexInfo,
   QueryResult,
   SessionInfo,
+  SyncExecOutcome,
   TableColumnRef,
+  TableDiff,
   TableInfo,
   TablePage,
 } from "./types";
@@ -48,4 +50,30 @@ export const api = {
 
   runSql: (sessionId: string, sql: string, database?: string | null) =>
     invoke<QueryResult>("run_sql", { sessionId, sql, database: database ?? null }),
+
+  listDatabasesForParams: (params: ConnectParams) =>
+    invoke<string[]>("list_databases_for_params", { params }),
+
+  compareSchema: (
+    sourceParams: ConnectParams,
+    sourceDatabase: string,
+    targetParams: ConnectParams,
+    targetDatabase: string,
+  ) =>
+    invoke<TableDiff[]>("compare_schema", {
+      sourceParams,
+      sourceDatabase,
+      targetParams,
+      targetDatabase,
+    }),
+
+  executeSchemaSync: (targetParams: ConnectParams, targetDatabase: string, statements: string[]) =>
+    invoke<SyncExecOutcome[]>("execute_schema_sync", {
+      targetParams,
+      targetDatabase,
+      statements,
+    }),
+
+  openStructureSyncWindow: () => invoke<void>("open_structure_sync_window"),
+  closeStructureSyncWindow: () => invoke<void>("close_structure_sync_window"),
 };
