@@ -13,8 +13,19 @@ import IndexTable from "./IndexTable";
 import ResultGrid from "./ResultGrid";
 import SqlEditor from "./SqlEditor";
 
-type View = { kind: "sql" } | { kind: "table"; database: string; table: string };
 type TableTab = "data" | "structure" | "index";
+
+type TabItem =
+  | { id: number; kind: "sql"; title: string; initialSql: string }
+  | {
+      id: number;
+      kind: "table";
+      title: string;
+      database: string;
+      table: string;
+      initialTableTab: TableTab;
+      tableTabRequest: { tab: TableTab; nonce: number } | null;
+    };
 
 export type ViewRequest =
   | { kind: "sql"; nonce: number; sql?: string }
@@ -101,158 +112,159 @@ export default function SessionWorkspace({
   onActiveTableChange,
   onRefreshTables,
 }: Props) {
-  const [view, setView] = useState<View>(() =>
-    viewRequest?.kind === "table"
-      ? { kind: "table", database: viewRequest.database, table: viewRequest.table }
-      : { kind: "sql" },
-  );
-  const [tableTab, setTableTab] = useState<TableTab>(
-    viewRequest?.kind === "table" ? viewRequest.tab ?? "data" : "data",
-  );
-  const [page, setPage] = useState(0);
-  const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
-  const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
-  const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
-  const [dataVersion, setDataVersion] = useState(0);
+  const nextIdRef = useRef(2);
+  const querySeqRef = useRef(viewRequest?.kind === "sql" ? 1 : 0);
 
-  const [sql, setSql] = useState(() =>
-    viewRequest?.kind === "sql" && viewRequest.sql !== undefined
-      ? viewRequest.sql
-      : viewRequest?.kind === "table"
-        ? templateSql(viewRequest.database, viewRequest.table)
-        : "",
-  );
-  const [sqlIsTemplate, setSqlIsTemplate] = useState(true);
-  const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
+  function makeSqlTab(sqlText: string): TabItem {
+    nextIdRef.current += 1;
+    querySeqRef.current += 1;
+    return {
+      id: nextIdRef.current,
+      kind: "sql",
+      title: `查询 ${querySeqRef.current}`,
+      initialSql: sqlText,
+    };
+  }
+
+  function makeTableTab(database: string, table: string, subTab?: TableTab): TabItem {
+    nextIdRef.current += 1;
+    return {
+      id: nextIdRef.current,
+      kind: "table",
+      title: `${database}.${table}`,
+      database,
+      table,
+      initialTableTab: subTab ?? "data",
+      tableTabRequest: null,
+    };
+  }
+
+  const [{ tabs, activeTabId }, setTabState] = useState<{
+    tabs: TabItem[];
+    activeTabId: number | null;
+  }>(() => {
+    const first: TabItem =
+      viewRequest?.kind === "table"
+        ? {
+            id: 1,
+            kind: "table",
+            title: `${viewRequest.database}.${viewRequest.table}`,
+            database: viewRequest.database,
+            table: viewRequest.table,
+            initialTableTab: viewRequest.tab ?? "data",
+            tableTabRequest: null,
+          }
+        : {
+            id: 1,
+            kind: "sql",
+            title: "查询 1",
+            initialSql: viewRequest?.kind === "sql" ? (viewRequest.sql ?? "") : "",
+          };
+    return { tabs: [first], activeTabId: first.id };
+  });
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);
-  const lastRefreshToken = useRef(refreshToken);
-  const dataRequest = useRef(0);
-
-  const table = view.kind === "table" ? view : null;
+  const [localRefresh, setLocalRefresh] = useState(0);
+  const refreshSignal = `${refreshToken}:${localRefresh}`;
 
   useEffect(() => {
     if (!viewRequest || viewRequest.nonce === lastRequestNonce.current) return;
     lastRequestNonce.current = viewRequest.nonce;
+
     if (viewRequest.kind === "sql") {
-      setView({ kind: "sql" });
-      if (viewRequest.sql !== undefined) {
-        setSql(viewRequest.sql);
-        setSqlIsTemplate(true);
-      }
-      onActiveTableChange(profileId, null);
+      const created = makeSqlTab(viewRequest.sql ?? "");
+      setTabState((prev) => ({ tabs: [...prev.tabs, created], activeTabId: created.id }));
       return;
     }
-    setView({ kind: "table", database: viewRequest.database, table: viewRequest.table });
-    setTableTab(viewRequest.tab ?? "data");
-    setPage(0);
-    onActiveTableChange(profileId, {
-      database: viewRequest.database,
-      table: viewRequest.table,
+
+    const candidate = makeTableTab(viewRequest.database, viewRequest.table, viewRequest.tab);
+    setTabState((prev) => {
+      const existing = prev.tabs.find(
+        (tab) =>
+          tab.kind === "table" && tab.database === viewRequest.database && tab.table === viewRequest.table,
+      );
+      if (existing && existing.kind === "table") {
+        const requestNonce = viewRequest.nonce;
+        const subTab = viewRequest.tab;
+        return {
+          tabs: prev.tabs.map((tab) =>
+            tab.id === existing.id && tab.kind === "table"
+              ? {
+                  ...tab,
+                  tableTabRequest: subTab
+                    ? { tab: subTab, nonce: requestNonce }
+                    : tab.tableTabRequest,
+                }
+              : tab,
+          ),
+          activeTabId: existing.id,
+        };
+      }
+      return { tabs: [...prev.tabs, candidate], activeTabId: candidate.id };
     });
-    if (sqlIsTemplate) setSql(templateSql(viewRequest.database, viewRequest.table));
-  }, [viewRequest, profileId, onActiveTableChange, sqlIsTemplate]);
+  }, [viewRequest]);
+
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
 
   useEffect(() => {
-    if (refreshToken === lastRefreshToken.current) return;
-    lastRefreshToken.current = refreshToken;
-    setDataVersion((version) => version + 1);
-  }, [refreshToken]);
+    onActiveTableChange(
+      profileId,
+      activeTab?.kind === "table"
+        ? { database: activeTab.database, table: activeTab.table }
+        : null,
+    );
+  }, [activeTab, profileId, onActiveTableChange]);
 
-  useEffect(() => {
-    if (!table) return;
-    const request = ++dataRequest.current;
-
-    if (tableTab === "data") {
-      setDataLoad({ status: "loading" });
-      api
-        .fetchTablePage(
-          session.sessionId,
-          table.database,
-          table.table,
-          page * PAGE_SIZE,
-          PAGE_SIZE,
-        )
-        .then((result) => {
-          if (request === dataRequest.current) setDataLoad({ status: "done", data: result });
-        })
-        .catch((error: unknown) => {
-          if (request === dataRequest.current) {
-            setDataLoad({ status: "error", error: toDbError(error) });
-          }
-        });
-      return;
-    }
-
-    if (tableTab === "structure") {
-      setStructureLoad({ status: "loading" });
-      api
-        .listColumns(session.sessionId, table.database, table.table)
-        .then((result) => {
-          if (request === dataRequest.current) {
-            setStructureLoad({ status: "done", data: result });
-          }
-        })
-        .catch((error: unknown) => {
-          if (request === dataRequest.current) {
-            setStructureLoad({ status: "error", error: toDbError(error) });
-          }
-        });
-      return;
-    }
-
-    setIndexLoad({ status: "loading" });
-    api
-      .listIndexes(session.sessionId, table.database, table.table)
-      .then((result) => {
-        if (request === dataRequest.current) {
-          setIndexLoad({ status: "done", data: result });
-        }
-      })
-      .catch((error: unknown) => {
-        if (request === dataRequest.current) {
-          setIndexLoad({ status: "error", error: toDbError(error) });
-        }
-      });
-  }, [session.sessionId, table?.database, table?.table, tableTab, page, dataVersion]);
-
-  async function runSql() {
-    if (!sql.trim()) return;
-    const request = ++dataRequest.current;
-    setSqlLoad({ status: "loading" });
-    try {
-      const result = await api.runSql(session.sessionId, sql);
-      if (request === dataRequest.current) setSqlLoad({ status: "done", data: result });
-    } catch (error) {
-      if (request === dataRequest.current) {
-        setSqlLoad({ status: "error", error: toDbError(error) });
-      }
-    }
+  function addEmptySqlTab() {
+    const created = makeSqlTab("");
+    setTabState((prev) => ({ tabs: [...prev.tabs, created], activeTabId: created.id }));
   }
 
-  function closeTable() {
-    setView({ kind: "sql" });
-    onActiveTableChange(profileId, null);
+  function closeTab(tabId: number) {
+    setTabState((prev) => {
+      const closingIndex = prev.tabs.findIndex((tab) => tab.id === tabId);
+      const remaining = prev.tabs.filter((tab) => tab.id !== tabId);
+      if (remaining.length === 0) return { tabs: [], activeTabId: null };
+      if (prev.activeTabId !== tabId) return { ...prev, tabs: remaining };
+      const nextActive = remaining[Math.min(Math.max(closingIndex, 0), remaining.length - 1)];
+      return { tabs: remaining, activeTabId: nextActive.id };
+    });
   }
-
-  const pages = dataLoad.status === "done" ? pageCount(dataLoad.data.totalRows) : 1;
 
   return (
     <main className="content">
       <div className="tab-bar">
-        <button className={table ? "tab" : "tab active"} onClick={closeTable}>
-          查询
-        </button>
-        {table && (
-          <div className="tab active">
-            <span>
-              {table.database}.{table.table}
-            </span>
-            <button className="tab-close" aria-label="关闭标签" onClick={closeTable}>
-              ×
-            </button>
-          </div>
-        )}
+        <div className="tabs-scroll">
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              className={`tab${tab.id === activeTab?.id ? " active" : ""}`}
+              title={tab.kind === "table" ? `${tab.database}.${tab.table}` : tab.title}
+              onClick={() => setTabState((prev) => ({ ...prev, activeTabId: tab.id }))}
+            >
+              {tab.kind === "sql" && <span className="tab-query-icon">ƒ</span>}
+              <span>{tab.title}</span>
+              <button
+                className="tab-close"
+                aria-label="关闭标签"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  closeTab(tab.id);
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <button
+            className="tab-add"
+            title="新建查询标签页"
+            aria-label="新建查询标签页"
+            onClick={addEmptySqlTab}
+          >
+            +
+          </button>
+        </div>
         <label className="database-picker">
           <span>当前库</span>
           <select
@@ -270,102 +282,250 @@ export default function SessionWorkspace({
           className="ghost refresh"
           onClick={() => {
             onRefreshTables();
-            setDataVersion((version) => version + 1);
+            setLocalRefresh((value) => value + 1);
           }}
         >
           刷新
         </button>
       </div>
 
-      {table ? (
-        <section className="pane">
-          <div className="pane-toolbar">
-            <div className="sub-tabs">
-              <button
-                className={tableTab === "data" ? "active" : ""}
-                onClick={() => setTableTab("data")}
-              >
-                数据
-              </button>
-              <button
-                className={tableTab === "structure" ? "active" : ""}
-                onClick={() => setTableTab("structure")}
-              >
-                结构
-              </button>
-              <button
-                className={tableTab === "index" ? "active" : ""}
-                onClick={() => setTableTab("index")}
-              >
-                索引
-              </button>
-            </div>
-            {tableTab === "data" && dataLoad.status === "done" && (
-              <div className="pager">
-                <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
-                  «
-                </button>
-                <button disabled={page === 0} onClick={() => setPage(page - 1)}>
-                  上一页
-                </button>
-                <span>
-                  第 {page + 1} / {pages} 页
-                </span>
-                <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
-                  下一页
-                </button>
-                <button
-                  disabled={page + 1 >= pages}
-                  onClick={() => setPage(pages - 1)}
-                  aria-label="最后一页"
-                >
-                  »
-                </button>
-              </div>
+      {!activeTab && (
+        <div className="tabs-empty">
+          <p className="muted">所有标签页已关闭</p>
+          <button className="primary" onClick={addEmptySqlTab}>
+            + 新建查询
+          </button>
+        </div>
+      )}
+
+      {tabs.map((tab) => {
+        const visible = tab.id === activeTab?.id;
+        return (
+          <div
+            key={tab.id}
+            style={{
+              display: visible ? "flex" : "none",
+              flexDirection: "column",
+              flex: 1,
+              minHeight: 0,
+              minWidth: 0,
+            }}
+          >
+            {tab.kind === "sql" ? (
+              <SqlTabPane sessionId={session.sessionId} initialSql={tab.initialSql} />
+            ) : (
+              <TableTabPane
+                sessionId={session.sessionId}
+                database={tab.database}
+                table={tab.table}
+                initialTableTab={tab.initialTableTab}
+                tableTabRequest={tab.tableTabRequest}
+                refreshSignal={refreshSignal}
+              />
             )}
           </div>
-          {tableTab === "data" && (
-            <>
-              <Status load={dataLoad} describe={describeResult} />
-              {dataLoad.status === "done" && (
-                <ResultGrid
-                  columns={dataLoad.data.columns}
-                  rows={dataLoad.data.rows}
-                  offset={page * PAGE_SIZE}
-                />
-              )}
-            </>
-          )}
-          {tableTab === "structure" && (
-            <>
-              <Status load={structureLoad} describe={(columns) => `${columns.length} 个列`} />
-              {structureLoad.status === "done" && <ColumnsTable columns={structureLoad.data} />}
-            </>
-          )}
-          {tableTab === "index" && (
-            <>
-              <Status load={indexLoad} describe={(indexes) => `${indexes.length} 个索引`} />
-              {indexLoad.status === "done" && <IndexTable indexes={indexLoad.data} />}
-            </>
-          )}
-        </section>
-      ) : (
-        <section className="pane">
-          <SqlEditor
-            value={sql}
-            running={sqlLoad.status === "loading"}
-            onChange={(value) => {
-              setSql(value);
-              setSqlIsTemplate(false);
-            }}
-            onRun={runSql}
-          />
-          <Status load={sqlLoad} describe={describeResult} />
-          {sqlLoad.status === "done" && (
-            <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
-          )}
-        </section>
-      )}
+        );
+      })}
     </main>
+  );
+}
+
+function SqlTabPane({ sessionId, initialSql }: { sessionId: string; initialSql: string }) {
+  const [sql, setSql] = useState(initialSql);
+  const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
+  const dataRequest = useRef(0);
+
+  async function runSql() {
+    if (!sql.trim()) return;
+    const request = ++dataRequest.current;
+    setSqlLoad({ status: "loading" });
+    try {
+      const result = await api.runSql(sessionId, sql);
+      if (request === dataRequest.current) setSqlLoad({ status: "done", data: result });
+    } catch (error) {
+      if (request === dataRequest.current) {
+        setSqlLoad({ status: "error", error: toDbError(error) });
+      }
+    }
+  }
+
+  return (
+    <section className="pane">
+      <SqlEditor
+        value={sql}
+        running={sqlLoad.status === "loading"}
+        onChange={setSql}
+        onRun={runSql}
+      />
+      <Status load={sqlLoad} describe={describeResult} />
+      {sqlLoad.status === "done" && (
+        <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
+      )}
+    </section>
+  );
+}
+
+function TableTabPane({
+  sessionId,
+  database,
+  table,
+  initialTableTab,
+  tableTabRequest,
+  refreshSignal,
+}: {
+  sessionId: string;
+  database: string;
+  table: string;
+  initialTableTab: TableTab;
+  tableTabRequest: { tab: TableTab; nonce: number } | null;
+  refreshSignal: string;
+}) {
+  const [tableTab, setTableTab] = useState<TableTab>(initialTableTab);
+  const [page, setPage] = useState(0);
+  const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
+  const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
+  const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
+  const [dataVersion, setDataVersion] = useState(0);
+
+  const lastRefreshSignal = useRef(refreshSignal);
+  const dataRequest = useRef(0);
+  const requestedNonce = tableTabRequest?.nonce;
+
+  useEffect(() => {
+    if (!tableTabRequest) return;
+    setTableTab(tableTabRequest.tab);
+    if (tableTabRequest.tab === "data") setPage(0);
+  }, [requestedNonce, tableTabRequest]);
+
+  useEffect(() => {
+    if (refreshSignal === lastRefreshSignal.current) return;
+    lastRefreshSignal.current = refreshSignal;
+    setDataVersion((version) => version + 1);
+  }, [refreshSignal]);
+
+  useEffect(() => {
+    const request = ++dataRequest.current;
+
+    if (tableTab === "data") {
+      setDataLoad({ status: "loading" });
+      api
+        .fetchTablePage(sessionId, database, table, page * PAGE_SIZE, PAGE_SIZE)
+        .then((result) => {
+          if (request === dataRequest.current) setDataLoad({ status: "done", data: result });
+        })
+        .catch((error: unknown) => {
+          if (request === dataRequest.current) {
+            setDataLoad({ status: "error", error: toDbError(error) });
+          }
+        });
+      return;
+    }
+
+    if (tableTab === "structure") {
+      setStructureLoad({ status: "loading" });
+      api
+        .listColumns(sessionId, database, table)
+        .then((result) => {
+          if (request === dataRequest.current) {
+            setStructureLoad({ status: "done", data: result });
+          }
+        })
+        .catch((error: unknown) => {
+          if (request === dataRequest.current) {
+            setStructureLoad({ status: "error", error: toDbError(error) });
+          }
+        });
+      return;
+    }
+
+    setIndexLoad({ status: "loading" });
+    api
+      .listIndexes(sessionId, database, table)
+      .then((result) => {
+        if (request === dataRequest.current) {
+          setIndexLoad({ status: "done", data: result });
+        }
+      })
+      .catch((error: unknown) => {
+        if (request === dataRequest.current) {
+          setIndexLoad({ status: "error", error: toDbError(error) });
+        }
+      });
+  }, [sessionId, database, table, tableTab, page, dataVersion]);
+
+  const pages = dataLoad.status === "done" ? pageCount(dataLoad.data.totalRows) : 1;
+
+  return (
+    <section className="pane">
+      <div className="pane-toolbar">
+        <div className="sub-tabs">
+          <button
+            className={tableTab === "data" ? "active" : ""}
+            onClick={() => setTableTab("data")}
+          >
+            数据
+          </button>
+          <button
+            className={tableTab === "structure" ? "active" : ""}
+            onClick={() => setTableTab("structure")}
+          >
+            结构
+          </button>
+          <button
+            className={tableTab === "index" ? "active" : ""}
+            onClick={() => setTableTab("index")}
+          >
+            索引
+          </button>
+        </div>
+        {tableTab === "data" && dataLoad.status === "done" && (
+          <div className="pager">
+            <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
+              «
+            </button>
+            <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+              上一页
+            </button>
+            <span>
+              第 {page + 1} / {pages} 页
+            </span>
+            <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+              下一页
+            </button>
+            <button
+              disabled={page + 1 >= pages}
+              onClick={() => setPage(pages - 1)}
+              aria-label="最后一页"
+            >
+              »
+            </button>
+          </div>
+        )}
+      </div>
+      {tableTab === "data" && (
+        <>
+          <Status load={dataLoad} describe={describeResult} />
+          {dataLoad.status === "done" && (
+            <ResultGrid
+              columns={dataLoad.data.columns}
+              rows={dataLoad.data.rows}
+              offset={page * PAGE_SIZE}
+            />
+          )}
+        </>
+      )}
+      {tableTab === "structure" && (
+        <>
+          <Status load={structureLoad} describe={(columns) => `${columns.length} 个列`} />
+          {structureLoad.status === "done" && <ColumnsTable columns={structureLoad.data} />}
+        </>
+      )}
+      {tableTab === "index" && (
+        <>
+          <Status load={indexLoad} describe={(indexes) => `${indexes.length} 个索引`} />
+          {indexLoad.status === "done" && <IndexTable indexes={indexLoad.data} />}
+        </>
+      )}
+    </section>
   );
 }

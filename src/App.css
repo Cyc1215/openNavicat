@@ -1040,7 +1040,7 @@ button:disabled {
 
 .tab-bar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 2px;
   height: 36px;
   flex: none;
@@ -1049,14 +1049,75 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
+.tab-bar > .database-picker,
+.tab-bar > .refresh {
+  align-self: center;
+}
+
+.tabs-scroll {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .tab {
+  flex: none;
   display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 8px;
-  height: 100%;
-  padding: 0 12px;
+  height: auto;
+  padding: 0 10px;
   border-radius: 4px 4px 0 0;
   color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.tab-query-icon {
+  color: #74b9ff;
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+
+.tab-add {
+  flex: none;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: calc(16px * var(--font-scale));
+  line-height: 1;
+}
+
+.tab-add:hover {
+  background: var(--panel-raised);
+  color: #74b9ff;
+}
+
+.tabs-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--muted);
+}
+
+.tabs-empty p {
+  margin: 0;
 }
 
 .tab:hover {
@@ -1084,6 +1145,7 @@ button:disabled {
 
 .database-picker {
   margin-left: auto;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
