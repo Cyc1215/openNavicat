@@ -255,11 +255,29 @@ export default function App() {
   function handleToggleDatabase(profile: ConnectionProfile, database: string) {
     const tree = treesRef.current[profile.id] ?? emptyTreeState();
     if (!tree.session) return;
-    const sessionId = tree.session.sessionId;
     const expanding = !tree.expandedDatabases[database];
     patchTree(profile.id, (current) => ({
       ...current,
       expandedDatabases: { ...current.expandedDatabases, [database]: expanding },
+    }));
+    if (expanding && !tree.tablesByDatabase[database]) {
+      void loadTables(profile.id, database, tree.session.sessionId);
+    }
+  }
+
+  function handleSelectDatabase(profile: ConnectionProfile, database: string) {
+    if (!treesRef.current[profile.id]?.session) return;
+    setActiveConnectionId(profile.id);
+    setShowConnectionInfo(false);
+    setSelectedDatabases((prev) => ({ ...prev, [profile.id]: database }));
+  }
+
+  function handleOpenDatabase(profile: ConnectionProfile, database: string) {
+    const tree = treesRef.current[profile.id] ?? emptyTreeState();
+    if (!tree.session) return;
+    patchTree(profile.id, (current) => ({
+      ...current,
+      expandedDatabases: { ...current.expandedDatabases, [database]: true },
     }));
     setActiveConnectionId(profile.id);
     setShowConnectionInfo(false);
@@ -269,9 +287,9 @@ export default function App() {
       ...prev,
       [profile.id]: { kind: "objects", database, nonce: nonceRef.current },
     }));
-    setActiveTable((prev) => (prev?.connectionId === profile.id ? null : prev));
-    if (expanding && !tree.tablesByDatabase[database]) {
-      void loadTables(profile.id, database, sessionId);
+    setActiveTable(null);
+    if (!tree.tablesByDatabase[database]) {
+      void loadTables(profile.id, database, tree.session.sessionId);
     }
   }
 
@@ -450,6 +468,11 @@ export default function App() {
           profiles={profiles}
           trees={trees}
           activeTable={activeTable}
+          activeDatabase={
+            activeConnectionId && selectedDatabase
+              ? { connectionId: activeConnectionId, database: selectedDatabase }
+              : null
+          }
           onNewConnection={() => setModal({ initial: null })}
           onSelectConnection={handleSelectConnection}
           onOpenConnection={handleOpenConnection}
@@ -457,6 +480,8 @@ export default function App() {
           onDisconnect={(id) => void handleDisconnect(id)}
           onEdit={(profile) => setModal({ initial: profile })}
           onDelete={handleDelete}
+          onSelectDatabase={handleSelectDatabase}
+          onOpenDatabase={handleOpenDatabase}
           onToggleDatabase={handleToggleDatabase}
           onRefreshTables={(profile, database) => {
             const session = treesRef.current[profile.id]?.session;

@@ -33,6 +33,7 @@ interface Props {
   profiles: ConnectionProfile[];
   trees: Record<string, ConnectionTreeState>;
   activeTable: { connectionId: string; database: string; table: string } | null;
+  activeDatabase: { connectionId: string; database: string } | null;
   onNewConnection: () => void;
   onSelectConnection: (profileId: string) => void;
   onOpenConnection: (profile: ConnectionProfile) => void;
@@ -40,6 +41,8 @@ interface Props {
   onDisconnect: (profileId: string) => void;
   onEdit: (profile: ConnectionProfile) => void;
   onDelete: (profileId: string) => void;
+  onSelectDatabase: (profile: ConnectionProfile, database: string) => void;
+  onOpenDatabase: (profile: ConnectionProfile, database: string) => void;
   onToggleDatabase: (profile: ConnectionProfile, database: string) => void;
   onRefreshTables: (profile: ConnectionProfile, database: string) => void;
   onOpenTable: (profileId: string, database: string, table: string, tab?: "data" | "structure") => void;
@@ -82,8 +85,12 @@ function copyText(text: string) {
   textarea.remove();
 }
 
-function Arrow({ expanded }: { expanded: boolean }) {
-  return <span className={`tree-arrow${expanded ? " expanded" : ""}`}>▸</span>;
+function Arrow({ expanded, onClick }: { expanded: boolean; onClick?: (event: MouseEvent) => void }) {
+  return (
+    <span className={`tree-arrow${expanded ? " expanded" : ""}`} onClick={onClick}>
+      ▸
+    </span>
+  );
 }
 
 function DbIcon({ connected = false, expanded = false }: { connected?: boolean; expanded?: boolean }) {
@@ -113,6 +120,7 @@ export default function Sidebar({
   profiles,
   trees,
   activeTable,
+  activeDatabase,
   onNewConnection,
   onSelectConnection,
   onOpenConnection,
@@ -120,6 +128,8 @@ export default function Sidebar({
   onDisconnect,
   onEdit,
   onDelete,
+  onSelectDatabase,
+  onOpenDatabase,
   onToggleDatabase,
   onRefreshTables,
   onOpenTable,
@@ -278,14 +288,25 @@ export default function Sidebar({
                         menu?.kind === "database" &&
                         menu.profile.id === profile.id &&
                         menu.database === database;
+                      const dbSelected =
+                        activeDatabase?.connectionId === profile.id &&
+                        activeDatabase.database === database;
                       return (
                         <div key={database}>
                           <div
-                            className={`tree-row db-row${dbMenuActive ? " context-active" : ""}`}
-                            onClick={() => onToggleDatabase(profile, database)}
+                            className={`tree-row db-row${dbSelected ? " selected" : ""}${dbMenuActive ? " context-active" : ""}`}
+                            title={database}
+                            onClick={() => onSelectDatabase(profile, database)}
+                            onDoubleClick={() => onOpenDatabase(profile, database)}
                             onContextMenu={(e) => openDbMenu(e, profile, database)}
                           >
-                            <Arrow expanded={dbExpanded} />
+                            <Arrow
+                              expanded={dbExpanded}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleDatabase(profile, database);
+                              }}
+                            />
                             <DbIcon expanded={dbExpanded} />
                             <span className="node-text">{database}</span>
                             {dbExpanded && (
@@ -440,6 +461,25 @@ export default function Sidebar({
 
           {menu.kind === "database" && (
             <>
+              {menuTree?.expandedDatabases[menu.database] ? (
+                <button
+                  onClick={() => {
+                    onToggleDatabase(menu.profile, menu.database);
+                    setMenu(null);
+                  }}
+                >
+                  关闭数据库
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    onOpenDatabase(menu.profile, menu.database);
+                    setMenu(null);
+                  }}
+                >
+                  打开数据库
+                </button>
+              )}
               <button
                 onClick={() => {
                   onNewDatabaseQuery(menu.profile.id, menu.database);
@@ -447,14 +487,6 @@ export default function Sidebar({
                 }}
               >
                 新建查询（当前库）
-              </button>
-              <button
-                onClick={() => {
-                  onToggleDatabase(menu.profile, menu.database);
-                  setMenu(null);
-                }}
-              >
-                {trees[menu.profile.id]?.expandedDatabases[menu.database] ? "收起数据库" : "展开数据库"}
               </button>
               <button
                 onClick={() => {
