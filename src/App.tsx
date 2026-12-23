@@ -1,364 +1,503 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, toDbError } from "./api";
-import ColumnsTable from "./components/ColumnsTable";
+import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
-import ResultGrid from "./components/ResultGrid";
-import Sidebar from "./components/Sidebar";
-import SqlEditor from "./components/SqlEditor";
-import type {
-  ColumnInfo,
-  ConnectParams,
-  DbError,
-  QueryResult,
-  SessionInfo,
-  TableInfo,
-  TablePage,
-} from "./types";
+import SessionWorkspace, { type ViewRequest } from "./components/SessionWorkspace";
+import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
+import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
 import "./App.css";
 
-type View = { kind: "sql" } | { kind: "table"; database: string; table: string };
-type TableTab = "data" | "structure";
-
-/** One asynchronous load kept as a single state object so status and payload can't disagree. */
-type Load<T> =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "done"; data: T }
-  | { status: "error"; error: DbError };
-
-const IDLE: Load<never> = { status: "idle" };
-const PAGE_SIZE = 100;
 const SYSTEM_DATABASES = ["information_schema", "mysql", "performance_schema", "sys"];
 
 function pickDefaultDatabase(databases: string[]): string {
   return databases.find((database) => !SYSTEM_DATABASES.includes(database)) ?? databases[0] ?? "";
 }
 
-function quoteIdent(name: string): string {
-  return `\`${name.replace(/`/g, "``")}\``;
-}
-
-function templateSql(database: string, table: string): string {
-  return `SELECT *\nFROM ${quoteIdent(database)}.${quoteIdent(table)}\nLIMIT 100;`;
-}
-
-function formatTotal(total: number | string): string {
-  return typeof total === "string" ? total : total.toLocaleString("zh-CN");
-}
-
-function pageCount(total: number | string): number {
-  return Math.max(1, Math.ceil(Number(total) / PAGE_SIZE));
-}
-
-function describeResult(result: QueryResult | TablePage): string {
-  if ("totalRows" in result) {
-    return `耗时 ${result.elapsedMs} ms · 共 ${formatTotal(result.totalRows)} 行`;
-  }
-  const parts = [`耗时 ${result.elapsedMs} ms`];
-  if (result.rowsAffected !== null) {
-    parts.push(`影响 ${result.rowsAffected.toLocaleString("zh-CN")} 行`);
-    if (result.lastInsertId) parts.push(`自增 ID ${result.lastInsertId}`);
-  } else {
-    parts.push(`${result.rows.length.toLocaleString("zh-CN")} 行`);
-    if (result.truncated) parts.push("结果已截断，只显示前 1000 行");
-  }
-  return parts.join(" · ");
-}
-
-function Status<T>({ load, describe }: { load: Load<T>; describe: (data: T) => string }) {
-  switch (load.status) {
-    case "idle":
-      return <div className="status-line">就绪</div>;
-    case "loading":
-      return <div className="status-line">加载中…</div>;
-    case "error":
-      return (
-        <div className="error-box">
-          {load.error.code && <span className="error-code">[{load.error.code}]</span>}
-          {load.error.message}
-        </div>
-      );
-    case "done":
-      return <div className="status-line">{describe(load.data)}</div>;
-  }
-}
-
 export default function App() {
-  const [session, setSession] = useState<SessionInfo | null>(null);
-  const [target, setTarget] = useState("");
-  const [databases, setDatabases] = useState<string[]>([]);
-  const [selectedDatabase, setSelectedDatabase] = useState("");
-  const [tablesLoad, setTablesLoad] = useState<Load<TableInfo[]>>(IDLE);
-  const [tablesVersion, setTablesVersion] = useState(0);
+  const [profiles, setProfiles] = useState<ConnectionProfile[]>(loadProfiles);
+  const [trees, setTrees] = useState<Record<string, ConnectionTreeState>>({});
+  const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null);
+  const [selectedDatabases, setSelectedDatabases] = useState<Record<string, string>>({});
+  const [viewRequests, setViewRequests] = useState<Record<string, ViewRequest>>({});
+  const [activeTable, setActiveTable] = useState<{
+    connectionId: string;
+    database: string;
+    table: string;
+  } | null>(null);
+  const [refreshTokens, setRefreshTokens] = useState<Record<string, number>>({});
+  const [modal, setModal] = useState<{ initial: ConnectionProfile | null } | null>(null);
+  const [connectMenuOpen, setConnectMenuOpen] = useState(false);
 
-  const [view, setView] = useState<View>({ kind: "sql" });
-  const [tableTab, setTableTab] = useState<TableTab>("data");
-  const [page, setPage] = useState(0);
-  const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
-  const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
-  const [dataVersion, setDataVersion] = useState(0);
-
-  const [sql, setSql] = useState("");
-  const [sqlIsTemplate, setSqlIsTemplate] = useState(true);
-  const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
-
-  // Bumped on every request; a response that arrives for a view the user has left is dropped.
-  const tablesRequest = useRef(0);
-  const dataRequest = useRef(0);
-
-  const table = view.kind === "table" ? view : null;
+  const treesRef = useRef(trees);
+  const profilesRef = useRef(profiles);
+  const nonceRef = useRef(1);
+  const connectMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!session || !selectedDatabase) {
-      setTablesLoad(IDLE);
-      return;
-    }
-    const request = ++tablesRequest.current;
-    setTablesLoad({ status: "loading" });
-    api
-      .listTables(session.sessionId, selectedDatabase)
-      .then((result) => {
-        if (request === tablesRequest.current) setTablesLoad({ status: "done", data: result });
-      })
-      .catch((error: unknown) => {
-        if (request === tablesRequest.current) {
-          setTablesLoad({ status: "error", error: toDbError(error) });
-        }
-      });
-  }, [session, selectedDatabase, tablesVersion]);
+    profilesRef.current = profiles;
+    persistProfiles(profiles);
+  }, [profiles]);
 
   useEffect(() => {
-    if (!session || !table) return;
-    const request = ++dataRequest.current;
-
-    if (tableTab === "data") {
-      setDataLoad({ status: "loading" });
-      api
-        .fetchTablePage(
-          session.sessionId,
-          table.database,
-          table.table,
-          page * PAGE_SIZE,
-          PAGE_SIZE,
-        )
-        .then((result) => {
-          if (request === dataRequest.current) setDataLoad({ status: "done", data: result });
-        })
-        .catch((error: unknown) => {
-          if (request === dataRequest.current) {
-            setDataLoad({ status: "error", error: toDbError(error) });
-          }
-        });
-      return;
+    if (!connectMenuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (!connectMenuRef.current?.contains(event.target as Node)) setConnectMenuOpen(false);
     }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setConnectMenuOpen(false);
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [connectMenuOpen]);
 
-    setStructureLoad({ status: "loading" });
-    api
-      .listColumns(session.sessionId, table.database, table.table)
-      .then((result) => {
-        if (request === dataRequest.current) {
-          setStructureLoad({ status: "done", data: result });
-        }
-      })
-      .catch((error: unknown) => {
-        if (request === dataRequest.current) {
-          setStructureLoad({ status: "error", error: toDbError(error) });
-        }
+  const updateTrees = useCallback(
+    (updater: (prev: Record<string, ConnectionTreeState>) => Record<string, ConnectionTreeState>) => {
+      const next = updater(treesRef.current);
+      treesRef.current = next;
+      setTrees(next);
+    },
+    [],
+  );
+
+  const patchTree = useCallback(
+    (profileId: string, patch: Partial<ConnectionTreeState> | ((tree: ConnectionTreeState) => ConnectionTreeState)) => {
+      updateTrees((prev) => {
+        const current = prev[profileId] ?? emptyTreeState();
+        const next = typeof patch === "function" ? patch(current) : { ...current, ...patch };
+        return { ...prev, [profileId]: next };
       });
-  }, [session, table, tableTab, page, dataVersion]);
+    },
+    [updateTrees],
+  );
 
-  async function handleConnect(params: ConnectParams) {
-    const info = await api.connect(params);
-    setSession(info);
-    setTarget(`${params.host.trim()}:${params.port}`);
-    setDatabases(info.databases);
-    setSelectedDatabase(info.currentDatabase ?? pickDefaultDatabase(info.databases));
-    setView({ kind: "sql" });
-    setSqlLoad(IDLE);
-  }
-
-  async function handleDisconnect() {
-    if (!session) return;
-    await api.disconnect(session.sessionId);
-    setSession(null);
-    setDatabases([]);
-    setSelectedDatabase("");
-    setTablesLoad(IDLE);
-    setView({ kind: "sql" });
-    setPage(0);
-    setDataLoad(IDLE);
-    setStructureLoad(IDLE);
-    setSqlLoad(IDLE);
-  }
-
-  function handleRefresh() {
-    setTablesVersion((version) => version + 1);
-    setDataVersion((version) => version + 1);
-  }
-
-  function openTable(name: string) {
-    setView({ kind: "table", database: selectedDatabase, table: name });
-    setTableTab("data");
-    setPage(0);
-    if (sqlIsTemplate) setSql(templateSql(selectedDatabase, name));
-  }
-
-  async function runSql() {
-    if (!session || !sql.trim()) return;
-    const request = ++dataRequest.current;
-    setSqlLoad({ status: "loading" });
-    try {
-      const result = await api.runSql(session.sessionId, sql);
-      if (request === dataRequest.current) setSqlLoad({ status: "done", data: result });
-    } catch (error) {
-      if (request === dataRequest.current) {
-        setSqlLoad({ status: "error", error: toDbError(error) });
+  const loadTables = useCallback(
+    async (profileId: string, database: string, sessionId: string) => {
+      patchTree(profileId, (tree) =>
+        tree.session?.sessionId === sessionId
+          ? {
+              ...tree,
+              tablesByDatabase: {
+                ...tree.tablesByDatabase,
+                [database]: {
+                  status: "loading",
+                  data: tree.tablesByDatabase[database]?.data ?? [],
+                },
+              },
+            }
+          : tree,
+      );
+      try {
+        const tables: TableInfo[] = await api.listTables(sessionId, database);
+        patchTree(profileId, (tree) =>
+          tree.session?.sessionId === sessionId
+            ? {
+                ...tree,
+                tablesByDatabase: { ...tree.tablesByDatabase, [database]: { status: "done", data: tables } },
+              }
+            : tree,
+        );
+      } catch (reason) {
+        const error: DbError = toDbError(reason);
+        patchTree(profileId, (tree) =>
+          tree.session?.sessionId === sessionId
+            ? {
+                ...tree,
+                tablesByDatabase: {
+                  ...tree.tablesByDatabase,
+                  [database]: { status: "error", data: [], message: error.message },
+                },
+              }
+            : tree,
+        );
       }
+    },
+    [patchTree],
+  );
+
+  const connectSession = useCallback(
+    async (profile: ConnectionProfile, forceReconnect = false): Promise<SessionInfo> => {
+      const current = treesRef.current[profile.id] ?? emptyTreeState();
+      const oldSession = current.session;
+
+      if (oldSession && !forceReconnect) {
+        patchTree(profile.id, { expanded: true, error: null });
+        setActiveConnectionId(profile.id);
+        const db = selectedDatabases[profile.id] || oldSession.currentDatabase || pickDefaultDatabase(oldSession.databases);
+        if (db) setSelectedDatabases((prev) => ({ ...prev, [profile.id]: db }));
+        return oldSession;
+      }
+
+      patchTree(profile.id, { connecting: true, error: null, expanded: true });
+      try {
+        const info = await api.connect(toConnectParams(profile));
+        if (oldSession) await api.disconnect(oldSession.sessionId).catch(() => undefined);
+
+        const previousDb = selectedDatabases[profile.id];
+        const defaultDb =
+          (previousDb && info.databases.includes(previousDb) ? previousDb : null) ||
+          info.currentDatabase ||
+          pickDefaultDatabase(info.databases);
+
+        setSelectedDatabases((prev) => ({ ...prev, [profile.id]: defaultDb }));
+        patchTree(profile.id, (tree) => ({
+          ...tree,
+          session: info,
+          expanded: true,
+          connecting: false,
+          error: null,
+          expandedDatabases: defaultDb ? { ...tree.expandedDatabases, [defaultDb]: true } : tree.expandedDatabases,
+          tablesByDatabase: {},
+        }));
+        setActiveConnectionId(profile.id);
+        if (defaultDb) void loadTables(profile.id, defaultDb, info.sessionId);
+        return info;
+      } catch (reason) {
+        const error = toDbError(reason);
+        patchTree(profile.id, { connecting: false, error });
+        throw reason;
+      }
+    },
+    [loadTables, patchTree, selectedDatabases],
+  );
+
+  async function handleModalSubmit(profile: ConnectionProfile) {
+    const existing = treesRef.current[profile.id]?.session;
+    await connectSession(profile, Boolean(existing));
+    setProfiles((prev) =>
+      prev.some((item) => item.id === profile.id)
+        ? prev.map((item) => (item.id === profile.id ? profile : item))
+        : [...prev, profile],
+    );
+    if (existing) {
+      nonceRef.current += 1;
+      setViewRequests((prev) => ({
+        ...prev,
+        [profile.id]: { kind: "sql", nonce: nonceRef.current },
+      }));
+      setActiveTable((prev) => (prev?.connectionId === profile.id ? null : prev));
     }
   }
 
-  if (!session) {
-    return <ConnectionForm onConnected={handleConnect} />;
+  const handleSelectConnection = useCallback(
+    (profileId: string) => {
+      const tree = treesRef.current[profileId];
+      if (tree?.session) setActiveConnectionId(profileId);
+    },
+    [],
+  );
+
+  const handleOpenConnection = useCallback(
+    (profile: ConnectionProfile) => {
+      void connectSession(profile).catch(() => undefined);
+    },
+    [connectSession],
+  );
+
+  const handleToggleConnection = useCallback(
+    (profile: ConnectionProfile) => {
+      const tree = treesRef.current[profile.id] ?? emptyTreeState();
+      if (tree.session && tree.expanded) {
+        patchTree(profile.id, { expanded: false });
+      } else {
+        handleOpenConnection(profile);
+      }
+    },
+    [handleOpenConnection, patchTree],
+  );
+
+  const handleDisconnect = useCallback(
+    async (profileId: string) => {
+      const session = treesRef.current[profileId]?.session;
+      if (!session) return;
+      await api.disconnect(session.sessionId).catch(() => undefined);
+      patchTree(profileId, emptyTreeState());
+      setActiveTable((prev) => (prev?.connectionId === profileId ? null : prev));
+    },
+    [patchTree],
+  );
+
+  function handleDelete(profileId: string) {
+    const profile = profilesRef.current.find((item) => item.id === profileId);
+    if (!profile) return;
+    if (!window.confirm(`确定删除连接“${profile.name}”吗？`)) return;
+    const session = treesRef.current[profileId]?.session;
+    if (session) void api.disconnect(session.sessionId).catch(() => undefined);
+
+    setProfiles((prev) => prev.filter((item) => item.id !== profileId));
+    updateTrees((prev) => {
+      const next = { ...prev };
+      delete next[profileId];
+      return next;
+    });
+    setSelectedDatabases((prev) => {
+      const next = { ...prev };
+      delete next[profileId];
+      return next;
+    });
+    if (activeConnectionId === profileId) setActiveConnectionId(null);
+    setActiveTable((prev) => (prev?.connectionId === profileId ? null : prev));
   }
 
-  const pages =
-    dataLoad.status === "done" ? pageCount(dataLoad.data.totalRows) : 1;
+  function handleToggleDatabase(profile: ConnectionProfile, database: string) {
+    const tree = treesRef.current[profile.id] ?? emptyTreeState();
+    if (!tree.session) return;
+    const sessionId = tree.session.sessionId;
+    const expanding = !tree.expandedDatabases[database];
+    patchTree(profile.id, (current) => ({
+      ...current,
+      expandedDatabases: { ...current.expandedDatabases, [database]: expanding },
+    }));
+    setActiveConnectionId(profile.id);
+    setSelectedDatabases((prev) => ({ ...prev, [profile.id]: database }));
+    if (expanding && !tree.tablesByDatabase[database]) {
+      void loadTables(profile.id, database, sessionId);
+    }
+  }
+
+  function handleOpenTable(profileId: string, database: string, table: string) {
+    const session = treesRef.current[profileId]?.session;
+    if (!session) return;
+    nonceRef.current += 1;
+    const request: ViewRequest = { kind: "table", database, table, nonce: nonceRef.current };
+    setActiveConnectionId(profileId);
+    setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
+    setViewRequests((prev) => ({ ...prev, [profileId]: request }));
+    setActiveTable({ connectionId: profileId, database, table });
+    patchTree(profileId, (tree) => ({
+      ...tree,
+      expandedDatabases: { ...tree.expandedDatabases, [database]: true },
+    }));
+  }
+
+  function handleNewQuery() {
+    if (!activeConnectionId || !activeSession) {
+      setModal({ initial: null });
+      return;
+    }
+    nonceRef.current += 1;
+    const nonce = nonceRef.current;
+    setViewRequests((prev) => ({ ...prev, [activeConnectionId]: { kind: "sql", nonce } }));
+    setActiveTable((prev) => (prev?.connectionId === activeConnectionId ? null : prev));
+  }
+
+  const handleActiveTableChange = useCallback(
+    (profileId: string, table: { database: string; table: string } | null) => {
+      setActiveTable(table ? { connectionId: profileId, ...table } : null);
+    },
+    [],
+  );
+
+  const activeProfile = profiles.find((profile) => profile.id === activeConnectionId) ?? null;
+  const activeTree = activeConnectionId ? trees[activeConnectionId] : undefined;
+  const activeSession = activeTree?.session ?? null;
+  const selectedDatabase = activeConnectionId
+    ? selectedDatabases[activeConnectionId] || activeSession?.currentDatabase || pickDefaultDatabase(activeSession?.databases ?? [])
+    : "";
+  const connectedCount = Object.values(trees).filter((tree) => tree.session).length;
 
   return (
     <div className="app">
-      <header className="topbar">
+      <div className="title-strip">
         <span className="brand">openNavicat</span>
-        <span className="status-dot" title="已连接" />
-        <span className="target">{target}</span>
-        <span className="version">MySQL {session.serverVersion}</span>
-        <button className="ghost" onClick={handleDisconnect}>
-          断开
+        <span className="window-context">
+          {activeSession && activeProfile
+            ? `${activeProfile.name} (${activeSession.serverVersion})`
+            : "数据库管理工具"}
+        </span>
+      </div>
+
+      <header className="ribbon">
+        <div className="connect-menu-wrap" ref={connectMenuRef}>
+          <button
+            className={`ribbon-button${connectMenuOpen ? " active" : ""}`}
+            onClick={() => setConnectMenuOpen((open) => !open)}
+          >
+            <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <ellipse cx="12" cy="6" rx="6" ry="2.5" />
+              <path d="M6 6v12c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V6" />
+              <circle cx="18.5" cy="17.5" r="3" className="badge-circle" />
+              <path d="M17 17.5h3M18.5 16v3" className="badge-plus" />
+            </svg>
+            <span className="ribbon-label">
+              连接 <span className="caret">▾</span>
+            </span>
+          </button>
+          {connectMenuOpen && (
+            <div className="dropdown-menu">
+              <button
+                onClick={() => {
+                  setConnectMenuOpen(false);
+                  setModal({ initial: null });
+                }}
+              >
+                <span className="menu-db-dot" /> MySQL...
+              </button>
+            </div>
+          )}
+        </div>
+
+        <button className="ribbon-button" onClick={handleNewQuery} title={activeSession ? "新建 SQL 查询" : "请先连接数据库"}>
+          <span className="ribbon-glyph query-glyph">ƒ</span>
+          <span className="ribbon-label">新建查询</span>
         </button>
+
+        <button
+          className="ribbon-button"
+          disabled={!activeSession || !selectedDatabase || !activeProfile}
+          onClick={() => {
+            if (!activeSession || !activeConnectionId || !selectedDatabase) return;
+            void loadTables(activeConnectionId, selectedDatabase, activeSession.sessionId);
+            setRefreshTokens((prev) => ({
+              ...prev,
+              [activeConnectionId]: (prev[activeConnectionId] ?? 0) + 1,
+            }));
+          }}
+          title="刷新当前库的表和数据"
+        >
+          <span className="ribbon-glyph">⟳</span>
+          <span className="ribbon-label">刷新</span>
+        </button>
+
+        <div className="ribbon-divider" />
+
+        {activeSession && activeProfile ? (
+          <div className="active-target">
+            <span className="status-dot" />
+            <span className="target-name">{activeProfile.name}</span>
+            <span className="target-detail">
+              {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
+            </span>
+            <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
+              断开
+            </button>
+          </div>
+        ) : (
+          <div className="active-target muted">支持同时连接多个 MySQL / MariaDB 实例</div>
+        )}
       </header>
 
       <div className="main">
         <Sidebar
-          databases={databases}
-          selectedDatabase={selectedDatabase}
-          tables={tablesLoad.status === "done" ? tablesLoad.data : []}
-          loading={tablesLoad.status === "loading"}
-          error={tablesLoad.status === "error" ? tablesLoad.error : null}
-          activeTable={table}
-          onDatabaseChange={setSelectedDatabase}
-          onRefresh={handleRefresh}
-          onOpenTable={openTable}
+          profiles={profiles}
+          trees={trees}
+          activeConnectionId={activeConnectionId}
+          selectedDatabases={selectedDatabases}
+          activeTable={activeTable}
+          onNewConnection={() => setModal({ initial: null })}
+          onSelectConnection={handleSelectConnection}
+          onOpenConnection={handleOpenConnection}
+          onToggleConnection={handleToggleConnection}
+          onDisconnect={(id) => void handleDisconnect(id)}
+          onEdit={(profile) => setModal({ initial: profile })}
+          onDelete={handleDelete}
+          onToggleDatabase={handleToggleDatabase}
+          onRefreshTables={(profile, database) => {
+            const session = treesRef.current[profile.id]?.session;
+            if (session) void loadTables(profile.id, database, session.sessionId);
+          }}
+          onOpenTable={handleOpenTable}
         />
 
-        <main className="content">
-          <div className="tab-bar">
-            <button
-              className={table ? "tab" : "tab active"}
-              onClick={() => setView({ kind: "sql" })}
-            >
-              查询
-            </button>
-            {table && (
-              <div className="tab active">
-                <span>
-                  {table.database}.{table.table}
-                </span>
-                <button
-                  className="tab-close"
-                  aria-label="关闭标签"
-                  onClick={() => setView({ kind: "sql" })}
-                >
-                  ×
-                </button>
-              </div>
-            )}
-            <button className="ghost refresh" onClick={handleRefresh}>
-              刷新
-            </button>
-          </div>
-
-          {table ? (
-            <section className="pane">
-              <div className="pane-toolbar">
-                <div className="sub-tabs">
-                  <button
-                    className={tableTab === "data" ? "active" : ""}
-                    onClick={() => setTableTab("data")}
-                  >
-                    数据
+        {activeSession && activeProfile ? (
+          <SessionWorkspace
+            key={activeSession.sessionId}
+            profileId={activeProfile.id}
+            session={activeSession}
+            selectedDatabase={selectedDatabase}
+            databases={activeSession.databases}
+            viewRequest={viewRequests[activeProfile.id] ?? null}
+            refreshToken={refreshTokens[activeProfile.id] ?? 0}
+            onSelectedDatabaseChange={(database) => {
+              setSelectedDatabases((prev) => ({ ...prev, [activeProfile.id]: database }));
+              patchTree(activeProfile.id, (tree) => ({
+                ...tree,
+                expandedDatabases: { ...tree.expandedDatabases, [database]: true },
+              }));
+              const cached = treesRef.current[activeProfile.id]?.tablesByDatabase[database];
+              if (!cached) void loadTables(activeProfile.id, database, activeSession.sessionId);
+            }}
+            onActiveTableChange={handleActiveTableChange}
+            onRefreshTables={() => {
+              if (selectedDatabase) {
+                void loadTables(activeProfile.id, selectedDatabase, activeSession.sessionId);
+              }
+            }}
+          />
+        ) : (
+          <main className="welcome-pane">
+            <div className="welcome-card">
+              <h2>{activeProfile && !activeSession ? `“${activeProfile.name}”未连接` : "开始使用 openNavicat"}</h2>
+              <p>
+                左侧可同时保存和展开多个 MySQL 连接。点击顶部“连接 → MySQL...”新建连接，或双击下方已保存的连接直接打开。
+              </p>
+              {activeProfile && !activeSession && (
+                <div className="welcome-actions">
+                  <button className="primary" onClick={() => handleOpenConnection(activeProfile)}>
+                    重新连接 {activeProfile.name}
                   </button>
-                  <button
-                    className={tableTab === "structure" ? "active" : ""}
-                    onClick={() => setTableTab("structure")}
-                  >
-                    结构
+                  <button className="secondary-button" onClick={() => setModal({ initial: activeProfile })}>
+                    编辑连接
                   </button>
                 </div>
-                {tableTab === "data" && dataLoad.status === "done" && (
-                  <div className="pager">
-                    <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
-                      «
-                    </button>
-                    <button disabled={page === 0} onClick={() => setPage(page - 1)}>
-                      上一页
-                    </button>
-                    <span>
-                      第 {page + 1} / {pages} 页
-                    </span>
-                    <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
-                      下一页
-                    </button>
-                    <button
-                      disabled={page + 1 >= pages}
-                      onClick={() => setPage(pages - 1)}
-                      aria-label="最后一页"
-                    >
-                      »
-                    </button>
-                  </div>
-                )}
-              </div>
-              {tableTab === "data" ? (
-                <>
-                  <Status load={dataLoad} describe={describeResult} />
-                  {dataLoad.status === "done" && (
-                    <ResultGrid
-                      columns={dataLoad.data.columns}
-                      rows={dataLoad.data.rows}
-                      offset={page * PAGE_SIZE}
-                    />
-                  )}
-                </>
-              ) : (
-                <>
-                  <Status
-                    load={structureLoad}
-                    describe={(columns) => `${columns.length} 个列`}
-                  />
-                  {structureLoad.status === "done" && (
-                    <ColumnsTable columns={structureLoad.data} />
-                  )}
-                </>
               )}
-            </section>
-          ) : (
-            <section className="pane">
-              <SqlEditor
-                value={sql}
-                running={sqlLoad.status === "loading"}
-                onChange={(value) => {
-                  setSql(value);
-                  setSqlIsTemplate(false);
-                }}
-                onRun={runSql}
-              />
-              <Status load={sqlLoad} describe={describeResult} />
-              {sqlLoad.status === "done" && (
-                <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
+              {profiles.length > 0 && (
+                <div className="quick-list">
+                  {profiles.map((profile) => {
+                    const online = Boolean(trees[profile.id]?.session);
+                    return (
+                      <div className="quick-item" key={profile.id}>
+                        <div className="quick-info">
+                          <span className={online ? "status-dot" : "status-dot offline"} />
+                          <strong>{profile.name}</strong>
+                          <span className="muted">
+                            {profile.user}@{profile.host}:{profile.port}
+                          </span>
+                        </div>
+                        <div className="quick-actions">
+                          <button className="secondary-button" onClick={() => setModal({ initial: profile })}>
+                            编辑
+                          </button>
+                          <button
+                            className="primary"
+                            onClick={() =>
+                              online
+                                ? setActiveConnectionId(profile.id)
+                                : handleOpenConnection(profile)
+                            }
+                          >
+                            {online ? "切换" : "连接"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </section>
-          )}
-        </main>
+              <button className="primary" onClick={() => setModal({ initial: null })}>
+                + 新建 MySQL 连接
+              </button>
+            </div>
+          </main>
+        )}
       </div>
+
+      <footer className="statusbar">
+        <span>{connectedCount} 个连接已连接</span>
+        <span>{profiles.length} 个已保存连接</span>
+        {activeSession && activeSession.currentDatabase && <span>默认库：{activeSession.currentDatabase}</span>}
+      </footer>
+
+      {modal && (
+        <ConnectionForm
+          initial={modal.initial}
+          onClose={() => setModal(null)}
+          onSubmit={handleModalSubmit}
+        />
+      )}
     </div>
   );
 }

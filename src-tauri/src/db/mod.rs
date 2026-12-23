@@ -10,10 +10,12 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::mysql::{
-    MySqlColumn, MySqlConnectOptions, MySqlConnection, MySqlPool, MySqlPoolOptions, MySqlRow,
+    MySql, MySqlColumn, MySqlConnectOptions, MySqlConnection, MySqlPool, MySqlPoolOptions, MySqlRow,
     MySqlSslMode,
 };
-use sqlx::{AssertSqlSafe, Column, Connection, Executor, Row, SqlSafeStr, Statement, TypeInfo};
+use sqlx::{
+    AssertSqlSafe, Column, Connection, Executor, Row, SqlSafeStr, Statement, TypeInfo, ValueRef,
+};
 use tokio::sync::RwLock;
 
 use crate::error::DbError;
@@ -146,7 +148,7 @@ impl AppState {
     }
 }
 
-pub async fn connect(state: &AppState, params: ConnectParams) -> Result<SessionInfo, DbError> {
+fn connect_options(params: &ConnectParams) -> Result<MySqlConnectOptions, DbError> {
     let host = params.host.trim();
     let user = params.user.trim();
     if host.is_empty() {
@@ -178,23 +180,40 @@ pub async fn connect(state: &AppState, params: ConnectParams) -> Result<SessionI
     {
         options = options.database(database);
     }
+    Ok(options)
+}
 
-    // Open the first connection on its own so the user sees the actual cause of a failure
-    // (refused, access denied, timeout) rather than the pool's generic acquire timeout.
-    match tokio::time::timeout(CONNECT_TIMEOUT, MySqlConnection::connect_with(&options)).await {
-        Ok(Ok(connection)) => {
-            let _ = connection.close().await;
-        }
-        Ok(Err(error)) => return Err(error.into()),
-        Err(_) => {
-            return Err(DbError::new(format!(
-                "连接 {}:{} 超过 {} 秒没有响应",
-                host,
-                params.port,
-                CONNECT_TIMEOUT.as_secs()
-            )));
-        }
+// Open the first connection on its own so the user sees the actual cause of a failure
+// (refused, access denied, timeout) rather than the pool's generic acquire timeout.
+async fn probe_connection(
+    options: &MySqlConnectOptions,
+    host: &str,
+    port: u16,
+) -> Result<MySqlConnection, DbError> {
+    match tokio::time::timeout(CONNECT_TIMEOUT, MySqlConnection::connect_with(options)).await {
+        Ok(Ok(connection)) => Ok(connection),
+        Ok(Err(error)) => Err(error.into()),
+        Err(_) => Err(DbError::new(format!(
+            "连接 {host}:{port} 超过 {} 秒没有响应",
+            CONNECT_TIMEOUT.as_secs()
+        ))),
     }
+}
+
+pub async fn test_connection(params: ConnectParams) -> Result<String, DbError> {
+    let options = connect_options(&params)?;
+    let mut connection = probe_connection(&options, params.host.trim(), params.port).await?;
+    let version: String = sqlx::query_scalar("SELECT VERSION()")
+        .fetch_one(&mut connection)
+        .await?;
+    let _ = connection.close().await;
+    Ok(format!("连接成功（MySQL {version}）"))
+}
+
+pub async fn connect(state: &AppState, params: ConnectParams) -> Result<SessionInfo, DbError> {
+    let options = connect_options(&params)?;
+    let connection = probe_connection(&options, params.host.trim(), params.port).await?;
+    let _ = connection.close().await;
 
     let pool = MySqlPoolOptions::new()
         .max_connections(POOL_SIZE)
@@ -232,7 +251,10 @@ pub async fn list_databases(pool: &MySqlPool) -> Result<Vec<String>, DbError> {
 
 pub async fn list_tables(pool: &MySqlPool, database: &str) -> Result<Vec<TableInfo>, DbError> {
     let rows = sqlx::query(
-        "SELECT table_name, table_type, engine, table_rows, table_comment \
+        "SELECT CONVERT(table_name USING utf8mb4) AS table_name, \
+         CONVERT(table_type USING utf8mb4) AS table_type, \
+         CONVERT(engine USING utf8mb4) AS engine, table_rows, \
+         CONVERT(table_comment USING utf8mb4) AS table_comment \
          FROM information_schema.tables \
          WHERE table_schema = ? AND table_type IN ('BASE TABLE', 'VIEW') \
          ORDER BY table_type, table_name",
@@ -260,8 +282,13 @@ pub async fn list_columns(
     table: &str,
 ) -> Result<Vec<ColumnInfo>, DbError> {
     let rows = sqlx::query(
-        "SELECT column_name, ordinal_position, column_default, is_nullable, column_type, \
-         column_key, extra, column_comment \
+        "SELECT CONVERT(column_name USING utf8mb4) AS column_name, ordinal_position, \
+         CONVERT(column_default USING utf8mb4) AS column_default, \
+         CONVERT(is_nullable USING utf8mb4) AS is_nullable, \
+         CONVERT(column_type USING utf8mb4) AS column_type, \
+         CONVERT(column_key USING utf8mb4) AS column_key, \
+         CONVERT(extra USING utf8mb4) AS extra, \
+         CONVERT(column_comment USING utf8mb4) AS column_comment \
          FROM information_schema.columns \
          WHERE table_schema = ? AND table_name = ? \
          ORDER BY ordinal_position",
@@ -310,6 +337,7 @@ pub async fn fetch_table_page(
         // An empty table yields no row to take the column metadata from.
         columns = prepared_columns(pool, sql.as_str()).await;
     }
+    correct_binary_collation_types(pool, database, table, &mut columns).await;
 
     Ok(TablePage {
         columns,
@@ -317,6 +345,54 @@ pub async fn fetch_table_page(
         total_rows: json!(total_rows.max(0)),
         elapsed_ms: elapsed_ms(start),
     })
+}
+
+/// Columns with `_bin` collations arrive with the wire `BINARY` flag and a BLOB/VARBINARY
+/// `type_name`; restore their real string type for the header badge.
+async fn correct_binary_collation_types(
+    pool: &MySqlPool,
+    database: &str,
+    table: &str,
+    columns: &mut [ResultColumn],
+) {
+    if !columns.iter().any(|column| is_blob_type(&column.type_name)) {
+        return;
+    }
+    let result = sqlx::query(
+        "SELECT column_name, UPPER(data_type) FROM information_schema.columns \
+         WHERE table_schema = ? AND table_name = ?",
+    )
+    .bind(database)
+    .bind(table)
+    .fetch_all(pool)
+    .await;
+    let Ok(rows) = result else {
+        return;
+    };
+
+    let mut real_types = HashMap::new();
+    for row in &rows {
+        if let (Ok(Some(name)), Ok(Some(kind))) = (raw_text_cell(row, 0), raw_text_cell(row, 1)) {
+            real_types.insert(name, kind);
+        }
+    }
+    for column in columns.iter_mut().filter(|c| is_blob_type(&c.type_name)) {
+        if let Some(kind) = real_types.get(&column.name) {
+            if matches!(
+                kind.as_str(),
+                "CHAR" | "VARCHAR" | "TINYTEXT" | "TEXT" | "MEDIUMTEXT" | "LONGTEXT" | "ENUM" | "SET"
+            ) {
+                column.type_name = kind.clone();
+            }
+        }
+    }
+}
+
+fn is_blob_type(type_name: &str) -> bool {
+    matches!(
+        type_name,
+        "BINARY" | "VARBINARY" | "TINYBLOB" | "BLOB" | "MEDIUMBLOB" | "LONGBLOB"
+    )
 }
 
 /// Runs one statement typed by the user.
@@ -443,21 +519,35 @@ fn cell(row: &MySqlRow, index: usize) -> Result<Value, DbError> {
     Ok(value::cell_to_json(&raw))
 }
 
+// information_schema string columns can arrive tagged with the binary charset even when their
+// bytes are UTF-8 text, so decode them directly instead of routing through BLOB previews.
+fn raw_text_cell(row: &MySqlRow, index: usize) -> Result<Option<String>, DbError> {
+    let raw = row.try_get_raw(index)?;
+    if raw.is_null() {
+        return Ok(None);
+    }
+    if let Ok(text) = <String as sqlx::Decode<MySql>>::decode(raw.clone()) {
+        return Ok(Some(text));
+    }
+    match <Vec<u8> as sqlx::Decode<MySql>>::decode(raw) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(_) => Err(DbError::new("无法读取文本元数据")),
+    }
+}
+
 fn text_cell(row: &MySqlRow, index: usize) -> Result<String, DbError> {
-    Ok(match cell(row, index)? {
-        Value::String(text) => text,
-        Value::Null => String::new(),
-        other => other.to_string(),
+    Ok(match raw_text_cell(row, index)? {
+        Some(text) => text,
+        None => match cell(row, index)? {
+            Value::Null => String::new(),
+            other => other.to_string(),
+        },
     })
 }
 
 /// Like [`text_cell`], with empty strings reported as absent.
 fn opt_text_cell(row: &MySqlRow, index: usize) -> Result<Option<String>, DbError> {
-    Ok(match cell(row, index)? {
-        Value::String(text) if !text.is_empty() => Some(text),
-        Value::String(_) | Value::Null => None,
-        other => Some(other.to_string()),
-    })
+    Ok(raw_text_cell(row, index)?.filter(|text| !text.is_empty()))
 }
 
 fn opt_count_cell(row: &MySqlRow, index: usize) -> Result<Option<u64>, DbError> {

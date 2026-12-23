@@ -44,9 +44,7 @@ pub fn cell_to_json(value: &MySqlValueRef<'_>) -> Value {
         // `NaiveTime` would reject negative and 24h+ values, `MySqlTime` covers the whole range.
         "TIME" => render_or_raw::<MySqlTime>(value, |t| Value::String(t.to_string())),
         "BINARY" | "VARBINARY" | "TINYBLOB" | "BLOB" | "MEDIUMBLOB" | "LONGBLOB" | "GEOMETRY"
-        | "VECTOR" => {
-            render_or_raw::<Vec<u8>>(value, |bytes| Value::String(binary_preview(&bytes)))
-        }
+        | "VECTOR" => render_or_raw::<Vec<u8>>(value, binary_cell),
         // CHAR, VARCHAR, ENUM, SET, the TEXT family, JSON and anything unrecognised.
         _ => render_or_raw::<String>(value, Value::String),
     }
@@ -108,6 +106,22 @@ fn format_datetime(dt: NaiveDateTime) -> String {
         text.push_str(format!("{micros:06}").trim_end_matches('0'));
     }
     text
+}
+
+/// Columns using a binary collation (such as `utf8mb4_bin`) carry the protocol `BINARY` flag
+/// even for `VARCHAR`/`TEXT`, which sqlx reports as `VARBINARY`/`BLOB`. Printable UTF-8 bytes are
+/// therefore shown as text and only non-text bytes get a hex preview.
+fn binary_cell(bytes: Vec<u8>) -> Value {
+    if let Ok(text) = std::str::from_utf8(&bytes) {
+        if !text.is_empty()
+            && !text
+                .chars()
+                .any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n' | '\r'))
+        {
+            return Value::String(text.to_owned());
+        }
+    }
+    Value::String(binary_preview(&bytes))
 }
 
 fn binary_preview(bytes: &[u8]) -> String {
@@ -191,6 +205,14 @@ mod tests {
             binary_preview(&long),
             format!("[BLOB 40 B] {} ...", vec!["AB"; 16].join(" "))
         );
+    }
+
+    #[test]
+    fn utf8_text_flagged_binary_renders_as_text() {
+        assert_eq!(binary_cell("代码生成".as_bytes().to_vec()), json!("代码生成"));
+        assert_eq!(binary_cell(b"varchar".to_vec()), json!("varchar"));
+        assert_eq!(binary_cell(vec![0xDE, 0xAD, 0xBE, 0xEF]), json!("[BLOB 4 B] DE AD BE EF"));
+        assert_eq!(binary_cell(vec![b'a', 0, b'b']), json!("[BLOB 3 B] 61 00 62"));
     }
 
     #[test]

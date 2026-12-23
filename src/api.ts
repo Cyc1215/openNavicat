@@ -20,6 +20,8 @@ export function toDbError(error: unknown): DbError {
 
 export const api = {
   connect: (params: ConnectParams) => invoke<SessionInfo>("connect_mysql", { params }),
+  testConnection: (params: ConnectParams) =>
+    invoke<string>("test_connection", { params }),
   disconnect: (sessionId: string) => invoke<void>("disconnect", { sessionId }),
 
   listTables: (sessionId: string, database: string) =>

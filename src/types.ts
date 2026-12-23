@@ -65,6 +65,12 @@ export interface ConnectParams {
   sslMode: SslMode;
 }
 
+export interface ConnectionProfile extends ConnectParams {
+  id: string;
+  name: string;
+  savePassword: boolean;
+}
+
 export interface DbError {
   message: string;
   /** The database error code (e.g. "1064") when the server reported one. */

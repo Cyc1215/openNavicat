@@ -14,6 +14,11 @@ async fn connect_mysql(
 }
 
 #[tauri::command]
+async fn test_connection(params: ConnectParams) -> Result<String, DbError> {
+    db::test_connection(params).await
+}
+
+#[tauri::command]
 async fn disconnect(state: State<'_, AppState>, session_id: String) -> Result<(), DbError> {
     db::disconnect(&state, &session_id).await
 }
@@ -77,6 +82,7 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             connect_mysql,
+            test_connection,
             disconnect,
             list_databases,
             list_tables,

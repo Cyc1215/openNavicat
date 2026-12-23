@@ -94,10 +94,11 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
                 negative TIME,
                 body VARBINARY(64),
                 doc JSON,
-                label VARCHAR(50),
+                label VARCHAR(50) COMMENT '标签',
                 note TEXT,
-                made YEAR
-            )"#
+                made YEAR,
+                bin_label VARCHAR(50) COLLATE utf8mb4_bin
+            ) COMMENT = '测试表'"#
         ),
     )
     .await?;
@@ -215,13 +216,28 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
         .find(|candidate| candidate.name == "probe")
         .expect("probe is listed");
     assert_eq!(probe.kind, "BASE TABLE");
+    assert_eq!(probe.comment.as_deref(), Some("测试表"));
     let columns = db::list_columns(pool, schema, "probe").await?;
     assert_eq!(columns[0].name, "id");
     assert_eq!(columns[0].column_type.to_lowercase(), "bigint unsigned");
     assert_eq!(columns[0].key, "PRI");
+    assert_eq!(columns[1].extra.to_lowercase(), "auto_increment");
+    assert_eq!(columns[15].comment, "标签");
     assert!(!columns[0].nullable);
     assert_eq!(columns[2].name, "big_signed");
     assert!(columns[2].nullable);
+
+    db::run_sql(
+        pool,
+        &format!("UPDATE {table} SET bin_label = '二进制排序文本' WHERE id = 1"),
+    )
+    .await?;
+    let bin_result = db::run_sql(pool, &format!("SELECT bin_label FROM {table} WHERE id = 1")).await?;
+    assert_eq!(cell(&bin_result, 0, "bin_label")?, &json!("二进制排序文本"));
+    let bin_page = db::fetch_table_page(pool, schema, "probe", 0, 1).await?;
+    let bin_col = bin_page.columns.iter().find(|c| c.name == "bin_label").unwrap();
+    assert_eq!(bin_col.type_name, "VARCHAR");
+    assert!(bin_page.rows.iter().any(|row| row[19] == json!("二进制排序文本")));
 
     Ok(())
 }
