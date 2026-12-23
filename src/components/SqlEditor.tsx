@@ -1,4 +1,9 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import CodeMirror from "@uiw/react-codemirror";
+import { MySQL, sql } from "@codemirror/lang-sql";
+import { keymap } from "@codemirror/view";
+import { Prec } from "@codemirror/state";
+import { format } from "sql-formatter";
 
 interface Props {
   value: string;
@@ -27,10 +32,65 @@ export default function SqlEditor({
   onRun,
   height,
 }: Props) {
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      onRun();
+  const onRunRef = useRef(onRun);
+  onRunRef.current = onRun;
+  const [formatError, setFormatError] = useState<string | null>(null);
+  const [isLight, setIsLight] = useState(
+    () => document.documentElement.dataset.theme === "light",
+  );
+
+  useEffect(() => {
+    const observer = new MutationObserver(() =>
+      setIsLight(document.documentElement.dataset.theme === "light"),
+    );
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  const extensions = useMemo(
+    () => [
+      sql({ dialect: MySQL }),
+      Prec.highest(
+        keymap.of([
+          {
+            key: "Mod-Enter",
+            run: () => {
+              onRunRef.current();
+              return true;
+            },
+          },
+          {
+            key: "Ctrl-Enter",
+            run: () => {
+              onRunRef.current();
+              return true;
+            },
+          },
+        ]),
+      ),
+    ],
+    [],
+  );
+
+  function handleFormat() {
+    if (!value.trim() || running) return;
+    try {
+      const formatted = format(value, {
+        language: "mysql",
+        keywordCase: "upper",
+        dataTypeCase: "upper",
+        tabWidth: 2,
+        useTabs: false,
+        indentStyle: "standard",
+        linesBetweenQueries: 1,
+      });
+      onChange(formatted);
+      setFormatError(null);
+    } catch (error) {
+      setFormatError(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -64,14 +124,36 @@ export default function SqlEditor({
         <button className="primary editor-run" onClick={onRun} disabled={running || !value.trim()}>
           {running ? "执行中…" : "▷ 执行"}
         </button>
-        <span className="hint">Ctrl+Enter 执行 · 支持多条 SQL 批量执行（遇错停止）</span>
+        <button
+          className="editor-format"
+          onClick={handleFormat}
+          disabled={running || !value.trim()}
+          title="格式化 SQL（Ctrl+Z 可撤销）"
+        >
+          美化 SQL
+        </button>
+        {formatError ? (
+          <span className="hint editor-format-error" title={formatError}>
+            美化失败：{formatError}
+          </span>
+        ) : (
+          <span className="hint">Ctrl+Enter 执行 · 支持多条 SQL 批量执行（遇错停止）</span>
+        )}
       </div>
-      <textarea
+      <CodeMirror
+        className="sql-codemirror"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={handleKeyDown}
+        onChange={onChange}
+        extensions={extensions}
+        theme={isLight ? "light" : "dark"}
+        height="100%"
         placeholder="输入 SQL，Ctrl+Enter 执行"
-        spellCheck={false}
+        basicSetup={{
+          lineNumbers: true,
+          highlightActiveLineGutter: true,
+          foldGutter: false,
+          autocompletion: false,
+        }}
       />
     </div>
   );

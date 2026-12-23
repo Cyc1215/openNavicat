@@ -1239,16 +1239,48 @@ button:disabled {
   background: var(--accent);
 }
 
-.editor textarea {
+.sql-codemirror {
   flex: 1;
-  resize: none;
-  background: transparent;
-  border: none;
-  outline: none;
-  font-family: var(--mono);
+  min-height: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.sql-codemirror .cm-editor {
+  height: 100%;
   font-size: calc(13px * var(--font-scale));
+}
+
+.sql-codemirror .cm-editor.cm-focused {
+  outline: none;
+}
+
+.sql-codemirror .cm-content,
+.sql-codemirror .cm-gutters {
+  font-family: var(--mono);
   line-height: 1.6;
-  color: #dfe1e5;
+}
+
+.editor-format {
+  height: 27px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  white-space: nowrap;
+}
+
+.editor-format:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.editor-format-error {
+  color: #ff8a8a;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .editor-toolbar {
@@ -1869,9 +1901,7 @@ html[data-theme="light"] .pager button {
   color: #1f2328;
 }
 
-html[data-theme="light"] .editor textarea {
-  color: #1f2328;
-}
+
 
 html[data-theme="light"] table.grid thead th {
   color: #1f2328;

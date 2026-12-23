@@ -10,9 +10,14 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@tauri-apps/api": "^2",
+    "@uiw/react-codemirror": "^4.25.15",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "sql-formatter": "^15.10.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
