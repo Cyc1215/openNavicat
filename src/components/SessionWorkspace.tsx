@@ -823,6 +823,21 @@ function TableTabPane({
   const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
   const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
   const [dataVersion, setDataVersion] = useState(0);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("blur", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("blur", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menu]);
 
   const lastRefreshSignal = useRef(refreshSignal);
   const dataRequest = useRef(0);
@@ -893,7 +908,13 @@ function TableTabPane({
   const pages = dataLoad.status === "done" ? pageCount(dataLoad.data.totalRows) : 1;
 
   return (
-    <section className="pane">
+    <section
+      className="pane"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
       <div className="pane-toolbar">
         <div className="sub-tabs">
           <button
@@ -1001,6 +1022,35 @@ function TableTabPane({
             </div>
           </div>
         </>
+      )}
+      {menu && (
+        <div
+          className="context-menu-backdrop"
+          onMouseDown={() => setMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu(null);
+          }}
+        />
+      )}
+      {menu && (
+        <div
+          className="context-menu"
+          style={{
+            left: Math.max(8, Math.min(menu.x, window.innerWidth - 200)),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 60)),
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              setDataVersion((version) => version + 1);
+              setMenu(null);
+            }}
+          >
+            刷新
+          </button>
+        </div>
       )}
     </section>
   );
