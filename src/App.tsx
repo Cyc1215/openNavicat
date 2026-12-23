@@ -445,8 +445,6 @@ export default function App() {
         <Sidebar
           profiles={profiles}
           trees={trees}
-          activeConnectionId={activeConnectionId}
-          selectedDatabases={selectedDatabases}
           activeTable={activeTable}
           onNewConnection={() => setModal({ initial: null })}
           onSelectConnection={handleSelectConnection}

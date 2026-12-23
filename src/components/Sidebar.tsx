@@ -32,8 +32,6 @@ export function emptyTreeState(): ConnectionTreeState {
 interface Props {
   profiles: ConnectionProfile[];
   trees: Record<string, ConnectionTreeState>;
-  activeConnectionId: string | null;
-  selectedDatabases: Record<string, string>;
   activeTable: { connectionId: string; database: string; table: string } | null;
   onNewConnection: () => void;
   onSelectConnection: (profileId: string) => void;
@@ -88,9 +86,13 @@ function Arrow({ expanded }: { expanded: boolean }) {
   return <span className={`tree-arrow${expanded ? " expanded" : ""}`}>▸</span>;
 }
 
-function DbIcon({ connected = false }: { connected?: boolean }) {
+function DbIcon({ connected = false, expanded = false }: { connected?: boolean; expanded?: boolean }) {
   return (
-    <svg className={`tree-icon db-icon${connected ? " connected" : ""}`} viewBox="0 0 16 16" aria-hidden="true">
+    <svg
+      className={`tree-icon db-icon${connected ? " connected" : ""}${expanded ? " expanded" : ""}`}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+    >
       <ellipse cx="8" cy="4" rx="5" ry="2" />
       <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4" />
       <path d="M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" />
@@ -110,8 +112,6 @@ function TableIcon({ view }: { view: boolean }) {
 export default function Sidebar({
   profiles,
   trees,
-  activeConnectionId,
-  selectedDatabases,
   activeTable,
   onNewConnection,
   onSelectConnection,
@@ -127,7 +127,6 @@ export default function Sidebar({
   onNewDatabaseQuery,
 }: Props) {
   const [filter, setFilter] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
 
   const treesRef = useRef(trees);
@@ -176,21 +175,18 @@ export default function Sidebar({
 
   function openContextMenu(event: MouseEvent, profile: ConnectionProfile) {
     event.preventDefault();
-    setSelectedId(profile.id);
     setMenu({ kind: "connection", x: event.clientX, y: event.clientY, profile });
   }
 
   function openDbMenu(event: MouseEvent, profile: ConnectionProfile, database: string) {
     event.preventDefault();
     event.stopPropagation();
-    setSelectedId(profile.id);
     setMenu({ kind: "database", x: event.clientX, y: event.clientY, profile, database });
   }
 
   function openTableMenu(event: MouseEvent, profile: ConnectionProfile, database: string, table: string) {
     event.preventDefault();
     event.stopPropagation();
-    setSelectedId(profile.id);
     setMenu({ kind: "table", x: event.clientX, y: event.clientY, profile, database, table });
   }
 
@@ -226,8 +222,7 @@ export default function Sidebar({
         {visibleProfiles.map((profile) => {
           const tree = trees[profile.id] ?? emptyTreeState();
           const session = tree.session;
-          const isActive = profile.id === activeConnectionId;
-          const highlighted = selectedId === profile.id || isActive;
+          const connMenuActive = menu?.kind === "connection" && menu.profile.id === profile.id;
           const selfMatches =
             keyword.length > 0 && `${profile.name} ${profile.host}`.toLowerCase().includes(keyword);
           const databases = (session?.databases ?? []).filter(
@@ -237,12 +232,9 @@ export default function Sidebar({
           return (
             <div className="conn-node" key={profile.id}>
               <div
-                className={`tree-row conn-row${highlighted ? " selected" : ""}`}
+                className={`tree-row conn-row${connMenuActive ? " context-active" : ""}`}
                 title={`${profile.name} (${profile.user}@${profile.host}:${profile.port})`}
-                onClick={() => {
-                  setSelectedId(profile.id);
-                  onSelectConnection(profile.id);
-                }}
+                onClick={() => onSelectConnection(profile.id)}
                 onDoubleClick={() => onOpenConnection(profile)}
                 onContextMenu={(e) => openContextMenu(e, profile)}
               >
@@ -283,16 +275,19 @@ export default function Sidebar({
                       const filteredTables = (tables?.data ?? []).filter(
                         (table) => !keyword || selfMatches || table.name.toLowerCase().includes(keyword),
                       );
-                      const dbSelected = isActive && selectedDatabases[profile.id] === database;
+                      const dbMenuActive =
+                        menu?.kind === "database" &&
+                        menu.profile.id === profile.id &&
+                        menu.database === database;
                       return (
                         <div key={database}>
                           <div
-                            className={`tree-row db-row${dbSelected ? " selected" : ""}`}
+                            className={`tree-row db-row${dbMenuActive ? " context-active" : ""}`}
                             onClick={() => onToggleDatabase(profile, database)}
                             onContextMenu={(e) => openDbMenu(e, profile, database)}
                           >
                             <Arrow expanded={dbExpanded} />
-                            <DbIcon />
+                            <DbIcon expanded={dbExpanded} />
                             <span className="node-text">{database}</span>
                             {dbExpanded && (
                               <button

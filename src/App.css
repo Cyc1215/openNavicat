@@ -415,7 +415,12 @@ button:disabled {
 }
 
 .db-row .db-icon {
-  color: #f0b35e;
+  color: #8e949e;
+}
+
+.db-row .db-icon.expanded {
+  color: #f5b942;
+  fill: rgba(245, 185, 66, 0.18);
 }
 
 .table-icon {
@@ -1520,7 +1525,12 @@ html[data-theme="light"] .conn-row .db-icon.connected {
 }
 
 html[data-theme="light"] .db-row .db-icon {
-  color: #d98c1a;
+  color: #8a919c;
+}
+
+html[data-theme="light"] .db-row .db-icon.expanded {
+  color: #e08900;
+  fill: rgba(224, 137, 0, 0.14);
 }
 
 html[data-theme="light"] .table-icon {
