@@ -83,20 +83,12 @@ function describeResult(result: QueryResult | TablePage): string {
   return parts.join(" · ");
 }
 
-function Status<T>({
-  load,
-  describe,
-  loadingText,
-}: {
-  load: Load<T>;
-  describe: (data: T) => string;
-  loadingText?: string;
-}) {
+function Status<T>({ load, describe }: { load: Load<T>; describe: (data: T) => string }) {
   switch (load.status) {
     case "idle":
       return <div className="status-line">就绪</div>;
     case "loading":
-      return <div className="status-line">{loadingText ?? "加载中…"}</div>;
+      return <div className="status-line">加载中…</div>;
     case "error":
       return (
         <div className="error-box">
@@ -524,8 +516,6 @@ function SqlTabPane({
 }) {
   const [sql, setSql] = useState(initialSql);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
-  const [progressText, setProgressText] = useState<string | null>(null);
-  const [batchSummary, setBatchSummary] = useState<string | null>(null);
   const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
   const [resultTab, setResultTab] = useState<"summary" | "grid">("summary");
   const dataRequest = useRef(0);
@@ -570,13 +560,10 @@ function SqlTabPane({
     const total = statements.length;
     const request = ++dataRequest.current;
     runningRef.current = true;
-    setBatchSummary(null);
     setBatchRows([]);
     setResultTab("summary");
     setSqlLoad({ status: "loading" });
-    setProgressText(total > 1 ? `正在执行第 1 / ${total} 条…` : "执行中…");
 
-    const startedAt = performance.now();
     const collected: SqlBatchRow[] = [];
     let totalAffected = 0;
     let lastRowsResult: QueryResult | null = null;
@@ -620,20 +607,9 @@ function SqlTabPane({
           return;
         }
         setBatchRows([...collected]);
-        if (index + 1 < total) {
-          setProgressText(`正在执行第 ${index + 2} / ${total} 条…`);
-        }
       }
 
       if (request !== dataRequest.current) return;
-      const elapsedMs = Math.round(performance.now() - startedAt);
-      if (total > 1) {
-        setBatchSummary(
-          `批量执行完成：${total}/${total} 条全部成功 · 总耗时 ${elapsedMs} ms · 合计影响 ${totalAffected.toLocaleString("zh-CN")} 行${
-            lastRowsResult ? " · 查询结果见「结果」页签" : ""
-          }`,
-        );
-      }
       if (lastRowsResult && total === 1) setResultTab("grid");
       setSqlLoad({
         status: "done",
@@ -643,13 +619,12 @@ function SqlTabPane({
           truncated: false,
           rowsAffected: totalAffected,
           lastInsertId: null,
-          elapsedMs,
+          elapsedMs: 0,
         },
       });
     } finally {
       if (request === dataRequest.current) {
         runningRef.current = false;
-        setProgressText(null);
       }
     }
   }
@@ -676,11 +651,6 @@ function SqlTabPane({
         title="拖拽调整编辑器高度（双击恢复默认 1/2）"
         onPointerDown={startEditorDrag}
         onDoubleClick={() => setCustomHeight(null)}
-      />
-      <Status
-        load={sqlLoad}
-        describe={(data) => batchSummary ?? describeResult(data)}
-        loadingText={progressText ?? undefined}
       />
       {batchRows.length > 0 && (
         <div className="batch-sub-tabs sub-tabs">
@@ -877,33 +847,9 @@ function TableTabPane({
             索引
           </button>
         </div>
-        {tableTab === "data" && dataLoad.status === "done" && (
-          <div className="pager">
-            <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
-              «
-            </button>
-            <button disabled={page === 0} onClick={() => setPage(page - 1)}>
-              上一页
-            </button>
-            <span>
-              第 {page + 1} / {pages} 页
-            </span>
-            <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
-              下一页
-            </button>
-            <button
-              disabled={page + 1 >= pages}
-              onClick={() => setPage(pages - 1)}
-              aria-label="最后一页"
-            >
-              »
-            </button>
-          </div>
-        )}
       </div>
       {tableTab === "data" && (
         <>
-          <Status load={dataLoad} describe={describeResult} />
           {dataLoad.status === "done" && (
             <ResultGrid
               columns={dataLoad.data.columns}
@@ -911,18 +857,81 @@ function TableTabPane({
               offset={page * PAGE_SIZE}
             />
           )}
+          {dataLoad.status === "error" && (
+            <Status load={dataLoad} describe={describeResult} />
+          )}
+          <div className="data-bottom-bar">
+            <div className="status-line">
+              {dataLoad.status === "loading"
+                ? "加载中…"
+                : dataLoad.status === "done"
+                  ? describeResult(dataLoad.data)
+                  : dataLoad.status === "idle"
+                    ? "就绪"
+                    : "加载失败"}
+            </div>
+            {dataLoad.status === "done" && (
+              <div className="pager">
+                <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
+                  «
+                </button>
+                <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  上一页
+                </button>
+                <span>
+                  第 {page + 1} / {pages} 页
+                </span>
+                <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+                  下一页
+                </button>
+                <button
+                  disabled={page + 1 >= pages}
+                  onClick={() => setPage(pages - 1)}
+                  aria-label="最后一页"
+                >
+                  »
+                </button>
+              </div>
+            )}
+          </div>
         </>
       )}
       {tableTab === "structure" && (
         <>
-          <Status load={structureLoad} describe={(columns) => `${columns.length} 个列`} />
           {structureLoad.status === "done" && <ColumnsTable columns={structureLoad.data} />}
+          {structureLoad.status === "error" && (
+            <Status load={structureLoad} describe={(columns: ColumnInfo[]) => `${columns.length} 个列`} />
+          )}
+          <div className="data-bottom-bar">
+            <div className="status-line">
+              {structureLoad.status === "loading"
+                ? "加载中…"
+                : structureLoad.status === "done"
+                  ? `${structureLoad.data.length} 个列`
+                  : structureLoad.status === "idle"
+                    ? "就绪"
+                    : "加载失败"}
+            </div>
+          </div>
         </>
       )}
       {tableTab === "index" && (
         <>
-          <Status load={indexLoad} describe={(indexes) => `${indexes.length} 个索引`} />
           {indexLoad.status === "done" && <IndexTable indexes={indexLoad.data} />}
+          {indexLoad.status === "error" && (
+            <Status load={indexLoad} describe={(indexes: IndexInfo[]) => `${indexes.length} 个索引`} />
+          )}
+          <div className="data-bottom-bar">
+            <div className="status-line">
+              {indexLoad.status === "loading"
+                ? "加载中…"
+                : indexLoad.status === "done"
+                  ? `${indexLoad.data.length} 个索引`
+                  : indexLoad.status === "idle"
+                    ? "就绪"
+                    : "加载失败"}
+            </div>
+          </div>
         </>
       )}
     </section>

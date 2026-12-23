@@ -121,9 +121,6 @@ export default function SqlEditor({
             </option>
           ))}
         </select>
-        <button className="primary editor-run" onClick={onRun} disabled={running || !value.trim()}>
-          {running ? "执行中…" : "▷ 执行"}
-        </button>
         <button
           className="editor-format"
           onClick={handleFormat}
@@ -131,6 +128,9 @@ export default function SqlEditor({
           title="格式化 SQL（Ctrl+Z 可撤销）"
         >
           美化 SQL
+        </button>
+        <button className="primary editor-run" onClick={onRun} disabled={running || !value.trim()}>
+          {running ? "执行中…" : "▷ 执行"}
         </button>
         {formatError ? (
           <span className="hint editor-format-error" title={formatError}>

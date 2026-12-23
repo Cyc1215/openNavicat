@@ -2093,3 +2093,18 @@ table.grid.batch-summary-table tr.batch-row-error:hover td {
   background: rgba(224, 85, 85, 0.1);
   color: #ff8a8a;
 }
+
+.data-bottom-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.data-bottom-bar .status-line {
+  padding: 0;
+}
