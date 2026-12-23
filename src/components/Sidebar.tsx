@@ -48,6 +48,8 @@ interface Props {
   onOpenTable: (profileId: string, database: string, table: string, tab?: "data" | "structure") => void;
   onQueryTable: (profileId: string, database: string, table: string) => void;
   onNewDatabaseQuery: (profileId: string, database: string) => void;
+  onRunSqlFile: (profileId: string, database: string) => void;
+  onDumpSql: (profileId: string, database: string, table?: string) => void;
 }
 
 type MenuState =
@@ -135,6 +137,8 @@ export default function Sidebar({
   onOpenTable,
   onQueryTable,
   onNewDatabaseQuery,
+  onRunSqlFile,
+  onDumpSql,
 }: Props) {
   const [filter, setFilter] = useState("");
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -508,6 +512,22 @@ export default function Sidebar({
               >
                 刷新表列表
               </button>
+              <button
+                onClick={() => {
+                  onRunSqlFile(menu.profile.id, menu.database);
+                  setMenu(null);
+                }}
+              >
+                运行 SQL 文件...
+              </button>
+              <button
+                onClick={() => {
+                  onDumpSql(menu.profile.id, menu.database);
+                  setMenu(null);
+                }}
+              >
+                转储 SQL 文件...
+              </button>
               <div className="menu-divider" />
               <button
                 onClick={() => {
@@ -553,6 +573,14 @@ export default function Sidebar({
                 }}
               >
                 刷新
+              </button>
+              <button
+                onClick={() => {
+                  onDumpSql(menu.profile.id, menu.database, menu.table);
+                  setMenu(null);
+                }}
+              >
+                转储 SQL 文件...
               </button>
               <div className="menu-divider" />
               <button

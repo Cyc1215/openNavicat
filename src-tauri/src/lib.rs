@@ -156,6 +156,78 @@ async fn close_structure_sync_window(window: tauri::WebviewWindow) -> Result<(),
     window.close().map_err(|error| DbError::new(error.to_string()))
 }
 
+#[tauri::command]
+fn pick_sql_save_path(default_name: String) -> Result<Option<String>, DbError> {
+    db::transfer::pick_sql_save_path(&default_name)
+}
+
+#[tauri::command]
+fn pick_sql_file() -> Result<Option<db::transfer::PickedFile>, DbError> {
+    db::transfer::pick_sql_file()
+}
+
+#[tauri::command]
+async fn export_sql_file(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: Option<String>,
+    content: String,
+    drop_if_exists: bool,
+    path: String,
+    task_id: String,
+    progress: tauri::ipc::Channel<db::transfer::ExportProgress>,
+) -> Result<db::transfer::ExportSummary, DbError> {
+    let pool = state.pool(&session_id).await?;
+    let cancel = state.register_transfer(&task_id);
+    let result = db::transfer::export_sql_file(
+        &pool,
+        &database,
+        table.as_deref(),
+        &content,
+        drop_if_exists,
+        &path,
+        progress,
+        cancel,
+    )
+    .await;
+    state.remove_transfer(&task_id);
+    result
+}
+
+#[tauri::command]
+async fn run_sql_file(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    path: String,
+    continue_on_error: bool,
+    ignore_foreign_keys: bool,
+    task_id: String,
+    progress: tauri::ipc::Channel<db::transfer::ImportProgress>,
+) -> Result<db::transfer::ImportSummary, DbError> {
+    let pool = state.pool(&session_id).await?;
+    let cancel = state.register_transfer(&task_id);
+    let result = db::transfer::run_sql_file(
+        &pool,
+        &database,
+        &path,
+        continue_on_error,
+        ignore_foreign_keys,
+        progress,
+        cancel,
+    )
+    .await;
+    state.remove_transfer(&task_id);
+    result
+}
+
+#[tauri::command]
+fn cancel_sql_transfer(state: State<'_, AppState>, task_id: String) -> Result<(), DbError> {
+    state.cancel_transfer(&task_id);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -175,7 +247,12 @@ pub fn run() {
             compare_schema,
             execute_schema_sync,
             open_structure_sync_window,
-            close_structure_sync_window
+            close_structure_sync_window,
+            pick_sql_save_path,
+            pick_sql_file,
+            export_sql_file,
+            run_sql_file,
+            cancel_sql_transfer
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

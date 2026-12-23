@@ -201,7 +201,7 @@ fn extract_column_defs(create_sql: &str) -> HashMap<String, String> {
     defs
 }
 
-fn strip_auto_increment(create_sql: &str) -> String {
+pub(super) fn strip_auto_increment(create_sql: &str) -> String {
     let mut sql = create_sql.to_string();
     if let Some(pos) = sql.find("AUTO_INCREMENT=") {
         let digits_start = pos + "AUTO_INCREMENT=".len();

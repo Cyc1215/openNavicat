@@ -98,7 +98,7 @@ fn json_float(v: f64) -> Value {
 }
 
 /// `YYYY-MM-DD HH:MM:SS`, plus the fraction without trailing zeros when there is one.
-fn format_datetime(dt: NaiveDateTime) -> String {
+pub(crate) fn format_datetime(dt: NaiveDateTime) -> String {
     let mut text = dt.format("%Y-%m-%d %H:%M:%S").to_string();
     let micros = dt.and_utc().timestamp_micros().rem_euclid(1_000_000);
     if micros > 0 {

@@ -1,11 +1,17 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   ColumnInfo,
   ConnectParams,
   DbError,
+  ExportProgress,
+  ExportSummary,
+  ImportProgress,
+  ImportSummary,
   IndexInfo,
+  PickedFile,
   QueryResult,
   SessionInfo,
+  SqlDumpContent,
   SyncExecOutcome,
   TableColumnRef,
   TableDiff,
@@ -76,4 +82,44 @@ export const api = {
 
   openStructureSyncWindow: () => invoke<void>("open_structure_sync_window"),
   closeStructureSyncWindow: () => invoke<void>("close_structure_sync_window"),
+
+  pickSqlSavePath: (defaultName: string) =>
+    invoke<string | null>("pick_sql_save_path", { defaultName }),
+  pickSqlFile: () => invoke<PickedFile | null>("pick_sql_file"),
+
+  exportSqlFile: (
+    params: {
+      sessionId: string;
+      database: string;
+      table: string | null;
+      content: SqlDumpContent;
+      dropIfExists: boolean;
+      path: string;
+      taskId: string;
+    },
+    onProgress: (progress: ExportProgress) => void,
+  ) => {
+    const channel = new Channel<ExportProgress>();
+    channel.onmessage = onProgress;
+    return invoke<ExportSummary>("export_sql_file", { ...params, progress: channel });
+  },
+
+  runSqlFile: (
+    params: {
+      sessionId: string;
+      database: string;
+      path: string;
+      continueOnError: boolean;
+      ignoreForeignKeys: boolean;
+      taskId: string;
+    },
+    onProgress: (progress: ImportProgress) => void,
+  ) => {
+    const channel = new Channel<ImportProgress>();
+    channel.onmessage = onProgress;
+    return invoke<ImportSummary>("run_sql_file", { ...params, progress: channel });
+  },
+
+  cancelSqlTransfer: (taskId: string) =>
+    invoke<void>("cancel_sql_transfer", { taskId }),
 };

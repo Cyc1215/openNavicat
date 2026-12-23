@@ -107,3 +107,41 @@ export interface SyncExecOutcome {
   ok: boolean;
   error: string | null;
 }
+
+export type SqlDumpContent = "both" | "structure" | "data";
+
+export interface PickedFile {
+  path: string;
+  size: number;
+}
+
+export interface ExportProgress {
+  tablesDone: number;
+  tablesTotal: number;
+  currentTable: string;
+  rows: number;
+}
+
+export interface ExportSummary {
+  path: string;
+  tables: number;
+  rows: number;
+  bytes: number;
+  elapsedMs: number;
+  cancelled: boolean;
+}
+
+export interface ImportProgress {
+  executed: number;
+  failed: number;
+  preview: string;
+}
+
+export interface ImportSummary {
+  executed: number;
+  succeeded: number;
+  failed: number;
+  cancelled: boolean;
+  elapsedMs: number;
+  errors: string[];
+}

@@ -4,6 +4,7 @@ import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
 import ConnectionInfo from "./components/ConnectionInfo";
 import SettingsModal from "./components/SettingsModal";
+import SqlTransferModal from "./components/SqlTransferModal";
 import SessionWorkspace, { templateSql, type ViewRequest } from "./components/SessionWorkspace";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
 import { applySettings, loadSettings, persistSettings, type AppSettings } from "./settings";
@@ -34,6 +35,13 @@ export default function App() {
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sqlTransfer, setSqlTransfer] = useState<{
+    mode: "export" | "import";
+    profileId: string;
+    sessionId: string;
+    database: string;
+    table: string | null;
+  } | null>(null);
 
   const treesRef = useRef(trees);
   const profilesRef = useRef(profiles);
@@ -534,6 +542,16 @@ export default function App() {
           onOpenTable={handleOpenTable}
           onQueryTable={handleQueryTable}
           onNewDatabaseQuery={handleNewDatabaseQuery}
+          onRunSqlFile={(profileId, database) => {
+            const sessionId = treesRef.current[profileId]?.session?.sessionId;
+            if (sessionId) setSqlTransfer({ mode: "import", profileId, sessionId, database, table: null });
+          }}
+          onDumpSql={(profileId, database, table) => {
+            const sessionId = treesRef.current[profileId]?.session?.sessionId;
+            if (sessionId) {
+              setSqlTransfer({ mode: "export", profileId, sessionId, database, table: table ?? null });
+            }
+          }}
         />
 
         {activeSession && activeProfile && !showConnectionInfo ? (
@@ -656,6 +674,23 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsModal settings={settings} onChange={setSettings} onClose={() => setSettingsOpen(false)} />
+      )}
+
+      {sqlTransfer && (
+        <SqlTransferModal
+          mode={sqlTransfer.mode}
+          sessionId={sqlTransfer.sessionId}
+          database={sqlTransfer.database}
+          table={sqlTransfer.table}
+          onClose={() => setSqlTransfer(null)}
+          onImportFinished={() => {
+            void loadTables(sqlTransfer.profileId, sqlTransfer.database, sqlTransfer.sessionId);
+            setRefreshTokens((prev) => ({
+              ...prev,
+              [sqlTransfer.profileId]: (prev[sqlTransfer.profileId] ?? 0) + 1,
+            }));
+          }}
+        />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 //! MySQL sessions, schema metadata and statement execution.
 
 pub mod sync;
+pub mod transfer;
 pub mod value;
 
 use std::collections::HashMap;
@@ -158,6 +159,9 @@ pub struct QueryResult {
 #[derive(Default)]
 pub struct AppState {
     sessions: RwLock<HashMap<String, MySqlPool>>,
+    transfer_cancels: std::sync::Mutex<
+        HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    >,
 }
 
 impl AppState {
@@ -168,6 +172,33 @@ impl AppState {
             .get(session_id)
             .cloned()
             .ok_or_else(|| DbError::new("会话已失效，请重新连接"))
+    }
+
+    pub fn register_transfer(&self, task_id: &str) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.transfer_cancels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(task_id.to_string(), flag.clone());
+        flag
+    }
+
+    pub fn cancel_transfer(&self, task_id: &str) {
+        if let Some(flag) = self
+            .transfer_cancels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(task_id)
+        {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub fn remove_transfer(&self, task_id: &str) {
+        self.transfer_cancels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(task_id);
     }
 }
 

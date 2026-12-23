@@ -2453,3 +2453,103 @@ html[data-theme="light"] .sync-preview {
 html[data-theme="light"] .sync-window-host .sync-modal {
   border: 0;
 }
+
+.transfer-modal {
+  width: 680px;
+}
+
+.transfer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.transfer-body .error-box {
+  margin: 0;
+}
+
+.transfer-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: calc(13px * var(--font-scale));
+}
+
+.transfer-label {
+  flex: none;
+  width: 64px;
+  color: var(--muted);
+}
+
+.transfer-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.transfer-file-row {
+  align-items: flex-start;
+}
+
+.transfer-file-row .transfer-path {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+  line-height: 1.4;
+}
+
+.transfer-pick-btn {
+  flex: none;
+  min-width: 88px;
+}
+
+.transfer-progress {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  font-size: calc(12.5px * var(--font-scale));
+}
+
+.transfer-sql-preview {
+  margin-top: 6px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: calc(12.5px * var(--font-scale));
+}
+
+.transfer-path {
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.transfer-errors {
+  max-height: 180px;
+  overflow: auto;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: rgba(240, 114, 111, 0.1);
+  color: #ff9d9a;
+  font-size: calc(12px * var(--font-scale));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+html[data-theme="light"] .transfer-errors {
+  background: #fdecec;
+  color: #b42318;
+}
