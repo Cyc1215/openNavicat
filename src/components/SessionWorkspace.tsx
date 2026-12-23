@@ -3,16 +3,18 @@ import { api, toDbError } from "../api";
 import type {
   ColumnInfo,
   DbError,
+  IndexInfo,
   QueryResult,
   SessionInfo,
   TablePage,
 } from "../types";
 import ColumnsTable from "./ColumnsTable";
+import IndexTable from "./IndexTable";
 import ResultGrid from "./ResultGrid";
 import SqlEditor from "./SqlEditor";
 
 type View = { kind: "sql" } | { kind: "table"; database: string; table: string };
-type TableTab = "data" | "structure";
+type TableTab = "data" | "structure" | "index";
 
 export type ViewRequest =
   | { kind: "sql"; nonce: number; sql?: string }
@@ -110,6 +112,7 @@ export default function SessionWorkspace({
   const [page, setPage] = useState(0);
   const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
   const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
+  const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
   const [dataVersion, setDataVersion] = useState(0);
 
   const [sql, setSql] = useState(() =>
@@ -181,17 +184,34 @@ export default function SessionWorkspace({
       return;
     }
 
-    setStructureLoad({ status: "loading" });
+    if (tableTab === "structure") {
+      setStructureLoad({ status: "loading" });
+      api
+        .listColumns(session.sessionId, table.database, table.table)
+        .then((result) => {
+          if (request === dataRequest.current) {
+            setStructureLoad({ status: "done", data: result });
+          }
+        })
+        .catch((error: unknown) => {
+          if (request === dataRequest.current) {
+            setStructureLoad({ status: "error", error: toDbError(error) });
+          }
+        });
+      return;
+    }
+
+    setIndexLoad({ status: "loading" });
     api
-      .listColumns(session.sessionId, table.database, table.table)
+      .listIndexes(session.sessionId, table.database, table.table)
       .then((result) => {
         if (request === dataRequest.current) {
-          setStructureLoad({ status: "done", data: result });
+          setIndexLoad({ status: "done", data: result });
         }
       })
       .catch((error: unknown) => {
         if (request === dataRequest.current) {
-          setStructureLoad({ status: "error", error: toDbError(error) });
+          setIndexLoad({ status: "error", error: toDbError(error) });
         }
       });
   }, [session.sessionId, table?.database, table?.table, tableTab, page, dataVersion]);
@@ -273,6 +293,12 @@ export default function SessionWorkspace({
               >
                 结构
               </button>
+              <button
+                className={tableTab === "index" ? "active" : ""}
+                onClick={() => setTableTab("index")}
+              >
+                索引
+              </button>
             </div>
             {tableTab === "data" && dataLoad.status === "done" && (
               <div className="pager">
@@ -298,7 +324,7 @@ export default function SessionWorkspace({
               </div>
             )}
           </div>
-          {tableTab === "data" ? (
+          {tableTab === "data" && (
             <>
               <Status load={dataLoad} describe={describeResult} />
               {dataLoad.status === "done" && (
@@ -309,10 +335,17 @@ export default function SessionWorkspace({
                 />
               )}
             </>
-          ) : (
+          )}
+          {tableTab === "structure" && (
             <>
               <Status load={structureLoad} describe={(columns) => `${columns.length} 个列`} />
               {structureLoad.status === "done" && <ColumnsTable columns={structureLoad.data} />}
+            </>
+          )}
+          {tableTab === "index" && (
+            <>
+              <Status load={indexLoad} describe={(indexes) => `${indexes.length} 个索引`} />
+              {indexLoad.status === "done" && <IndexTable indexes={indexLoad.data} />}
             </>
           )}
         </section>

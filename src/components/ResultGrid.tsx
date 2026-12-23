@@ -22,7 +22,7 @@ export default function ResultGrid({ columns, rows, offset = 0 }: Props) {
   return (
     <div className="grid-area">
       <div className="grid-scroll">
-        <table className="grid">
+        <table className="grid data-grid">
           <thead>
             <tr>
               <th className="row-number" />

@@ -3,6 +3,7 @@ import type {
   ColumnInfo,
   ConnectParams,
   DbError,
+  IndexInfo,
   QueryResult,
   SessionInfo,
   TableInfo,
@@ -29,6 +30,9 @@ export const api = {
 
   listColumns: (sessionId: string, database: string, table: string) =>
     invoke<ColumnInfo[]>("list_columns", { sessionId, database, table }),
+
+  listIndexes: (sessionId: string, database: string, table: string) =>
+    invoke<IndexInfo[]>("list_indexes", { sessionId, database, table }),
 
   fetchTablePage: (
     sessionId: string,

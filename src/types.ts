@@ -54,6 +54,17 @@ export interface ColumnInfo {
   comment: string;
 }
 
+export interface IndexInfo {
+  name: string;
+  unique: boolean;
+  /** `BTREE`, `HASH`, `FULLTEXT` or `SPATIAL`. */
+  indexType: string;
+  /** Ordered columns, including prefix length like `col(10)` when present. */
+  columns: string[];
+  cardinality: number | null;
+  comment: string | null;
+}
+
 export type SslMode = "preferred" | "disabled" | "required";
 
 export interface ConnectParams {

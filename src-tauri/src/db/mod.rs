@@ -91,6 +91,19 @@ pub struct ColumnInfo {
     pub comment: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexInfo {
+    pub name: String,
+    pub unique: bool,
+    /// `BTREE`, `HASH`, `FULLTEXT` or `SPATIAL`.
+    pub index_type: String,
+    /// Ordered column list, including prefix length like `col(10)` when present.
+    pub columns: Vec<String>,
+    pub cardinality: Option<u64>,
+    pub comment: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResultColumn {
@@ -312,6 +325,53 @@ pub async fn list_columns(
             })
         })
         .collect()
+}
+
+pub async fn list_indexes(
+    pool: &MySqlPool,
+    database: &str,
+    table: &str,
+) -> Result<Vec<IndexInfo>, DbError> {
+    let rows = sqlx::query(
+        "SELECT CONVERT(index_name USING utf8mb4) AS index_name, \
+         non_unique, \
+         CONVERT(column_name USING utf8mb4) AS column_name, \
+         sub_part, \
+         CONVERT(index_type USING utf8mb4) AS index_type, \
+         cardinality, \
+         CONVERT(index_comment USING utf8mb4) AS index_comment \
+         FROM information_schema.statistics \
+         WHERE table_schema = ? AND table_name = ? \
+         ORDER BY (index_name <> 'PRIMARY'), index_name, seq_in_index",
+    )
+    .bind(database)
+    .bind(table)
+    .fetch_all(pool)
+    .await?;
+
+    let mut indexes: Vec<IndexInfo> = Vec::new();
+    for row in &rows {
+        let name = text_cell(row, 0)?;
+        let column = opt_text_cell(row, 2)?.unwrap_or_else(|| "(表达式)".to_string());
+        let column_label = match opt_count_cell(row, 3)? {
+            Some(sub_part) if sub_part > 0 => format!("{column}({sub_part})"),
+            _ => column,
+        };
+        if indexes.last().map(|item| item.name.as_str()) != Some(name.as_str()) {
+            indexes.push(IndexInfo {
+                name,
+                unique: opt_count_cell(row, 1)?.unwrap_or(1) == 0,
+                index_type: text_cell(row, 4)?,
+                columns: Vec::new(),
+                cardinality: opt_count_cell(row, 5)?,
+                comment: opt_text_cell(row, 6)?,
+            });
+        }
+        if let Some(current) = indexes.last_mut() {
+            current.columns.push(column_label);
+        }
+    }
+    Ok(indexes)
 }
 
 pub async fn fetch_table_page(
