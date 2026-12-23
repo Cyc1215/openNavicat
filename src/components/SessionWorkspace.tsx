@@ -328,24 +328,80 @@ export default function SessionWorkspace({
     setTabMenu({ x: event.clientX, y: event.clientY, tabId });
   }
 
+  const tabsScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  function updateTabScrollState() {
+    const el = tabsScrollRef.current;
+    if (!el) {
+      setCanScrollLeft(false);
+      setCanScrollRight(false);
+      return;
+    }
+    setCanScrollLeft(el.scrollLeft > 1);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }
+
+  useEffect(() => {
+    updateTabScrollState();
+    const el = tabsScrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(updateTabScrollState);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tabs.length]);
+
+  useEffect(() => {
+    const el = tabsScrollRef.current;
+    if (!el || activeTabId === null || activeTabId === OBJECTS_TAB_ID) return;
+    const item = el.querySelector<HTMLElement>(`[data-tab-id="${activeTabId}"]`);
+    if (!item) return;
+    const box = el.getBoundingClientRect();
+    const rect = item.getBoundingClientRect();
+    if (rect.left < box.left) {
+      el.scrollBy({ left: rect.left - box.left - 8, behavior: "smooth" });
+    } else if (rect.right > box.right) {
+      el.scrollBy({ left: rect.right - box.right + 8, behavior: "smooth" });
+    }
+  }, [activeTabId, tabs.length]);
+
+  function scrollTabs(direction: -1 | 1) {
+    tabsScrollRef.current?.scrollBy({ left: direction * 260, behavior: "smooth" });
+  }
+
   return (
     <main className="content">
       <div className="tab-bar">
-        <div className="tabs-scroll">
-          <div
-            className={`tab tab-objects${objectsActive ? " active" : ""}`}
-            onClick={() => setTabState((prev) => ({ ...prev, activeTabId: OBJECTS_TAB_ID }))}
-            onContextMenu={(e) => openTabMenu(e, OBJECTS_TAB_ID)}
+        <div
+          className={`tab tab-objects${objectsActive ? " active" : ""}`}
+          onClick={() => setTabState((prev) => ({ ...prev, activeTabId: OBJECTS_TAB_ID }))}
+          onContextMenu={(e) => openTabMenu(e, OBJECTS_TAB_ID)}
+        >
+          <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+            <path d="M2.5 6h11M6 6v7.5" />
+          </svg>
+          <span>对象</span>
+        </div>
+        {canScrollLeft && (
+          <button
+            type="button"
+            className="tab-scroll-btn"
+            title="向左滚动标签"
+            aria-label="向左滚动标签"
+            onClick={() => scrollTabs(-1)}
           >
-            <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
-              <path d="M2.5 6h11M6 6v7.5" />
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <path d="M10.5 3.5L6 8l4.5 4.5z" fill="currentColor" />
             </svg>
-            <span>对象</span>
-          </div>
+          </button>
+        )}
+        <div className="tabs-scroll" ref={tabsScrollRef} onScroll={updateTabScrollState}>
           {tabs.map((tab) => (
             <div
               key={tab.id}
+              data-tab-id={tab.id}
               className={`tab${tab.id === activeTab?.id ? " active" : ""}`}
               title={tab.kind === "table" ? `${tab.database}.${tab.table}` : tab.title}
               onClick={() => setTabState((prev) => ({ ...prev, activeTabId: tab.id }))}
@@ -358,7 +414,7 @@ export default function SessionWorkspace({
                   <path d="M2.5 6h11M6 6v7.5" />
                 </svg>
               )}
-              <span>{tab.title}</span>
+              <span className="tab-title">{tab.title}</span>
               <button
                 className="tab-close"
                 aria-label="关闭标签"
@@ -371,15 +427,20 @@ export default function SessionWorkspace({
               </button>
             </div>
           ))}
-          <button
-            className="tab-add"
-            title="新建查询标签页"
-            aria-label="新建查询标签页"
-            onClick={addEmptySqlTab}
-          >
-            +
-          </button>
         </div>
+        {canScrollRight && (
+          <button
+            type="button"
+            className="tab-scroll-btn"
+            title="向右滚动标签"
+            aria-label="向右滚动标签"
+            onClick={() => scrollTabs(1)}
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <path d="M5.5 3.5L10 8l-4.5 4.5z" fill="currentColor" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {!activeTab && !objectsActive && (

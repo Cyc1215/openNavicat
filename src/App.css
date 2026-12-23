@@ -1065,26 +1065,49 @@ button:disabled {
   white-space: nowrap;
 }
 
+.tabs-scroll .tab {
+  flex: 0 1 auto;
+  min-width: 96px;
+  max-width: 220px;
+  gap: 6px;
+  padding: 0 8px;
+  overflow: hidden;
+}
+
+.tabs-scroll .tab .tab-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tabs-scroll .tab .objects-tab-icon,
+.tabs-scroll .tab .tab-query-icon,
+.tabs-scroll .tab .tab-close {
+  flex: none;
+}
+
+.tab-scroll-btn {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.tab-scroll-btn:hover {
+  background: var(--panel-raised);
+  color: #74b9ff;
+}
+
 .tab-query-icon {
   color: #74b9ff;
   font-family: Georgia, serif;
   font-style: italic;
-}
-
-.tab-add {
-  flex: none;
-  align-self: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 4px;
-  color: var(--muted);
-  font-size: calc(16px * var(--font-scale));
-  line-height: 1;
-}
-
-.tab-add:hover {
-  background: var(--panel-raised);
-  color: #74b9ff;
 }
 
 .tabs-empty {
