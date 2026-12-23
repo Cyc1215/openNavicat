@@ -81,10 +81,11 @@ async fn fetch_table_page(
 async fn run_sql(
     state: State<'_, AppState>,
     session_id: String,
+    database: Option<String>,
     sql: String,
 ) -> Result<QueryResult, DbError> {
     let pool = state.pool(&session_id).await?;
-    db::run_sql(&pool, &sql).await
+    db::run_sql(&pool, database.as_deref(), &sql).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

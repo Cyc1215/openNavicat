@@ -42,6 +42,6 @@ export const api = {
     limit: number,
   ) => invoke<TablePage>("fetch_table_page", { sessionId, database, table, offset, limit }),
 
-  runSql: (sessionId: string, sql: string) =>
-    invoke<QueryResult>("run_sql", { sessionId, sql }),
+  runSql: (sessionId: string, sql: string, database?: string | null) =>
+    invoke<QueryResult>("run_sql", { sessionId, sql, database: database ?? null }),
 };

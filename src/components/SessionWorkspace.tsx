@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { api, toDbError } from "../api";
 import type {
   ColumnInfo,
@@ -69,18 +75,28 @@ function describeResult(result: QueryResult | TablePage): string {
     parts.push(`影响 ${result.rowsAffected.toLocaleString("zh-CN")} 行`);
     if (result.lastInsertId) parts.push(`自增 ID ${result.lastInsertId}`);
   } else {
-    parts.push(`${result.rows.length.toLocaleString("zh-CN")} 行`);
-    if (result.truncated) parts.push("结果已截断，只显示前 1000 行");
+    parts.push(`已取回 ${result.rows.length.toLocaleString("zh-CN")} 行`);
+    if (result.truncated) {
+      parts.push("已达单次查询上限 1000 行，底部翻页查看全部已取回数据，完整结果请在 SQL 中加 LIMIT");
+    }
   }
   return parts.join(" · ");
 }
 
-function Status<T>({ load, describe }: { load: Load<T>; describe: (data: T) => string }) {
+function Status<T>({
+  load,
+  describe,
+  loadingText,
+}: {
+  load: Load<T>;
+  describe: (data: T) => string;
+  loadingText?: string;
+}) {
   switch (load.status) {
     case "idle":
       return <div className="status-line">就绪</div>;
     case "loading":
-      return <div className="status-line">加载中…</div>;
+      return <div className="status-line">{loadingText ?? "加载中…"}</div>;
     case "error":
       return (
         <div className="error-box">
@@ -98,9 +114,11 @@ interface Props {
   session: SessionInfo;
   selectedDatabase: string;
   databases: string[];
+  connectedProfiles: { id: string; name: string }[];
   viewRequest: ViewRequest | null;
   refreshToken: number;
   onSelectedDatabaseChange: (database: string) => void;
+  onSwitchConnection: (profileId: string) => void;
   onActiveTableChange: (profileId: string, table: { database: string; table: string } | null) => void;
   onRefreshTables: () => void;
 }
@@ -110,9 +128,11 @@ export default function SessionWorkspace({
   session,
   selectedDatabase,
   databases,
+  connectedProfiles,
   viewRequest,
   refreshToken,
   onSelectedDatabaseChange,
+  onSwitchConnection,
   onActiveTableChange,
   onRefreshTables,
 }: Props) {
@@ -255,6 +275,45 @@ export default function SessionWorkspace({
     });
   }
 
+  function closeOtherTabs(tabId: number | typeof OBJECTS_TAB_ID) {
+    setTabState((prev) => {
+      if (tabId === OBJECTS_TAB_ID) return { tabs: [], activeTabId: OBJECTS_TAB_ID };
+      const target = prev.tabs.find((tab) => tab.id === tabId);
+      if (!target) return prev;
+      return { tabs: [target], activeTabId: tabId };
+    });
+  }
+
+  function closeAllTabs() {
+    setTabState({ tabs: [], activeTabId: OBJECTS_TAB_ID });
+  }
+
+  const [tabMenu, setTabMenu] = useState<{
+    x: number;
+    y: number;
+    tabId: number | typeof OBJECTS_TAB_ID;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!tabMenu) return;
+    const close = () => setTabMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("blur", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("blur", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [tabMenu]);
+
+  function openTabMenu(event: MouseEvent, tabId: number | typeof OBJECTS_TAB_ID) {
+    event.preventDefault();
+    event.stopPropagation();
+    setTabMenu({ x: event.clientX, y: event.clientY, tabId });
+  }
+
   return (
     <main className="content">
       <div className="tab-bar">
@@ -262,6 +321,7 @@ export default function SessionWorkspace({
           <div
             className={`tab tab-objects${objectsActive ? " active" : ""}`}
             onClick={() => setTabState((prev) => ({ ...prev, activeTabId: OBJECTS_TAB_ID }))}
+            onContextMenu={(e) => openTabMenu(e, OBJECTS_TAB_ID)}
           >
             <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
               <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
@@ -275,6 +335,7 @@ export default function SessionWorkspace({
               className={`tab${tab.id === activeTab?.id ? " active" : ""}`}
               title={tab.kind === "table" ? `${tab.database}.${tab.table}` : tab.title}
               onClick={() => setTabState((prev) => ({ ...prev, activeTabId: tab.id }))}
+              onContextMenu={(e) => openTabMenu(e, tab.id)}
             >
               {tab.kind === "sql" && <span className="tab-query-icon">ƒ</span>}
               <span>{tab.title}</span>
@@ -363,7 +424,16 @@ export default function SessionWorkspace({
             }}
           >
             {tab.kind === "sql" ? (
-              <SqlTabPane sessionId={session.sessionId} initialSql={tab.initialSql} />
+              <SqlTabPane
+                sessionId={session.sessionId}
+                initialSql={tab.initialSql}
+                database={selectedDatabase}
+                databases={databases}
+                onDatabaseChange={onSelectedDatabaseChange}
+                connections={connectedProfiles}
+                connectionId={profileId}
+                onConnectionChange={onSwitchConnection}
+              />
             ) : (
               <TableTabPane
                 sessionId={session.sessionId}
@@ -377,42 +447,316 @@ export default function SessionWorkspace({
           </div>
         );
       })}
+
+      {tabMenu && (
+        <div
+          className="context-menu-backdrop"
+          onMouseDown={() => setTabMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setTabMenu(null);
+          }}
+        />
+      )}
+      {tabMenu && (
+        <div
+          className="context-menu"
+          style={{
+            left: Math.max(8, Math.min(tabMenu.x, window.innerWidth - 200)),
+            top: Math.max(8, Math.min(tabMenu.y, window.innerHeight - 130)),
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {typeof tabMenu.tabId === "number" && (
+            <button
+              onClick={() => {
+                closeTab(tabMenu.tabId as number);
+                setTabMenu(null);
+              }}
+            >
+              关闭
+            </button>
+          )}
+          <button
+            onClick={() => {
+              closeOtherTabs(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+          >
+            关闭其他选项卡
+          </button>
+          <button
+            onClick={() => {
+              closeAllTabs();
+              setTabMenu(null);
+            }}
+          >
+            全部关闭
+          </button>
+        </div>
+      )}
     </main>
   );
 }
 
-function SqlTabPane({ sessionId, initialSql }: { sessionId: string; initialSql: string }) {
+function SqlTabPane({
+  sessionId,
+  initialSql,
+  database,
+  databases,
+  onDatabaseChange,
+  connections,
+  connectionId,
+  onConnectionChange,
+}: {
+  sessionId: string;
+  initialSql: string;
+  database: string;
+  databases: string[];
+  onDatabaseChange: (database: string) => void;
+  connections: { id: string; name: string }[];
+  connectionId: string;
+  onConnectionChange: (id: string) => void;
+}) {
   const [sql, setSql] = useState(initialSql);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
+  const [progressText, setProgressText] = useState<string | null>(null);
+  const [batchSummary, setBatchSummary] = useState<string | null>(null);
+  const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
+  const [resultTab, setResultTab] = useState<"summary" | "grid">("summary");
   const dataRequest = useRef(0);
+  const runningRef = useRef(false);
+  const paneRef = useRef<HTMLElement>(null);
+  const [paneHeight, setPaneHeight] = useState(540);
+  const [customHeight, setCustomHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = paneRef.current;
+    if (!el) return;
+    setPaneHeight(el.clientHeight);
+    const observer = new ResizeObserver(() => setPaneHeight(el.clientHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const editorHeight = customHeight ?? Math.max(80, Math.round(paneHeight / 2));
+
+  function startEditorDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = editorHeight;
+    const maxHeight = Math.max(80, paneHeight - 100);
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(maxHeight, Math.max(80, startHeight + ev.clientY - startY));
+      setCustomHeight(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
 
   async function runSql() {
-    if (!sql.trim()) return;
+    if (runningRef.current) return;
+    const statements = splitSqlStatements(sql);
+    if (statements.length === 0) return;
+
+    const total = statements.length;
     const request = ++dataRequest.current;
+    runningRef.current = true;
+    setBatchSummary(null);
+    setBatchRows([]);
+    setResultTab("summary");
     setSqlLoad({ status: "loading" });
+    setProgressText(total > 1 ? `正在执行第 1 / ${total} 条…` : "执行中…");
+
+    const startedAt = performance.now();
+    const collected: SqlBatchRow[] = [];
+    let totalAffected = 0;
+    let lastRowsResult: QueryResult | null = null;
+
     try {
-      const result = await api.runSql(sessionId, sql);
-      if (request === dataRequest.current) setSqlLoad({ status: "done", data: result });
-    } catch (error) {
+      for (let index = 0; index < total; index++) {
+        const stmtStart = performance.now();
+        try {
+          const result = await api.runSql(sessionId, statements[index], database || null);
+          if (request !== dataRequest.current) return;
+          if (result.columns.length > 0) lastRowsResult = result;
+          if (result.rowsAffected !== null) totalAffected += result.rowsAffected;
+          collected.push({
+            sql: statements[index],
+            info:
+              result.columns.length > 0
+                ? `返回行数：${result.rows.length.toLocaleString("zh-CN")}${result.truncated ? "（已截断）" : ""}`
+                : `影响行数：${(result.rowsAffected ?? 0).toLocaleString("zh-CN")}`,
+            elapsedMs: result.elapsedMs,
+            failed: false,
+          });
+        } catch (error) {
+          if (request !== dataRequest.current) return;
+          const dbError = toDbError(error);
+          collected.push({
+            sql: statements[index],
+            info: `${dbError.code ? `[${dbError.code}] ` : ""}${dbError.message}`,
+            elapsedMs: performance.now() - stmtStart,
+            failed: true,
+          });
+          setBatchRows([...collected]);
+          setResultTab("summary");
+          const prefix =
+            total > 1
+              ? `第 ${index + 1}/${total} 条执行失败，后续已停止（前 ${index} 条已生效，非事务回滚）`
+              : "执行失败";
+          setSqlLoad({
+            status: "error",
+            error: { message: `${prefix}：${dbError.message}`, code: dbError.code },
+          });
+          return;
+        }
+        setBatchRows([...collected]);
+        if (index + 1 < total) {
+          setProgressText(`正在执行第 ${index + 2} / ${total} 条…`);
+        }
+      }
+
+      if (request !== dataRequest.current) return;
+      const elapsedMs = Math.round(performance.now() - startedAt);
+      if (total > 1) {
+        setBatchSummary(
+          `批量执行完成：${total}/${total} 条全部成功 · 总耗时 ${elapsedMs} ms · 合计影响 ${totalAffected.toLocaleString("zh-CN")} 行${
+            lastRowsResult ? " · 查询结果见「结果」页签" : ""
+          }`,
+        );
+      }
+      if (lastRowsResult && total === 1) setResultTab("grid");
+      setSqlLoad({
+        status: "done",
+        data: lastRowsResult ?? {
+          columns: [],
+          rows: [],
+          truncated: false,
+          rowsAffected: totalAffected,
+          lastInsertId: null,
+          elapsedMs,
+        },
+      });
+    } finally {
       if (request === dataRequest.current) {
-        setSqlLoad({ status: "error", error: toDbError(error) });
+        runningRef.current = false;
+        setProgressText(null);
       }
     }
   }
 
   return (
-    <section className="pane">
+    <section className="pane" ref={paneRef}>
       <SqlEditor
         value={sql}
         running={sqlLoad.status === "loading"}
+        connections={connections}
+        connectionId={connectionId}
+        onConnectionChange={onConnectionChange}
+        databases={databases}
+        database={database}
+        onDatabaseChange={onDatabaseChange}
         onChange={setSql}
         onRun={runSql}
+        height={editorHeight}
       />
-      <Status load={sqlLoad} describe={describeResult} />
-      {sqlLoad.status === "done" && (
-        <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
+      <div
+        className="editor-splitter"
+        role="separator"
+        aria-orientation="horizontal"
+        title="拖拽调整编辑器高度（双击恢复默认 1/2）"
+        onPointerDown={startEditorDrag}
+        onDoubleClick={() => setCustomHeight(null)}
+      />
+      <Status
+        load={sqlLoad}
+        describe={(data) => batchSummary ?? describeResult(data)}
+        loadingText={progressText ?? undefined}
+      />
+      {batchRows.length > 0 && (
+        <div className="batch-sub-tabs sub-tabs">
+          <button
+            className={
+              resultTab === "summary" || sqlLoad.status !== "done" || sqlLoad.data.columns.length === 0
+                ? "active"
+                : ""
+            }
+            onClick={() => setResultTab("summary")}
+          >
+            摘要
+          </button>
+          {sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 && (
+            <button
+              className={resultTab === "grid" ? "active" : ""}
+              onClick={() => setResultTab("grid")}
+            >
+              结果
+            </button>
+          )}
+        </div>
+      )}
+      {batchRows.length > 0 &&
+        (resultTab === "summary" ||
+          sqlLoad.status !== "done" ||
+          sqlLoad.data.columns.length === 0) ? (
+        <BatchSummaryTable rows={batchRows} />
+      ) : (
+        sqlLoad.status === "done" &&
+        sqlLoad.data.columns.length > 0 && (
+          <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
+        )
       )}
     </section>
+  );
+}
+
+interface SqlBatchRow {
+  sql: string;
+  info: string;
+  elapsedMs: number;
+  failed: boolean;
+}
+
+function formatSqlSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(3).replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1")}s`;
+}
+
+function BatchSummaryTable({ rows }: { rows: SqlBatchRow[] }) {
+  return (
+    <div className="grid-scroll">
+      <table className="grid batch-summary-table">
+        <colgroup>
+          <col className="batch-col-sql" />
+          <col className="batch-col-info" />
+          <col className="batch-col-time" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>查询</th>
+            <th>信息</th>
+            <th>查询时间</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index} className={row.failed ? "batch-row-error" : undefined}>
+              <td className="batch-sql-cell" title={row.sql}>
+                {row.sql}
+              </td>
+              <td className="batch-info-cell" title={row.info}>
+                {row.info}
+              </td>
+              <td>{formatSqlSeconds(row.elapsedMs)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -728,4 +1072,85 @@ function ObjectsPane({
       )}
     </section>
   );
+}
+
+function splitSqlStatements(sql: string): string[] {
+  type Mode = "normal" | "single" | "double" | "backtick" | "line" | "block";
+  let mode: Mode = "normal";
+  const statements: string[] = [];
+  let buf = "";
+  let hasSql = false;
+
+  function flush() {
+    if (hasSql && buf.trim()) statements.push(buf.trim());
+    buf = "";
+    hasSql = false;
+  }
+
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (mode === "line") {
+      buf += ch;
+      if (ch === "\n") mode = "normal";
+      continue;
+    }
+    if (mode === "block") {
+      buf += ch;
+      if (ch === "*" && next === "/") {
+        buf += "/";
+        i++;
+        mode = "normal";
+      }
+      continue;
+    }
+    if (mode === "single" || mode === "double" || mode === "backtick") {
+      const quote = mode === "single" ? "'" : mode === "double" ? '"' : "`";
+      buf += ch;
+      if (ch === "\\" && mode !== "backtick" && next !== undefined) {
+        buf += next;
+        i++;
+      } else if (ch === quote) {
+        if (next === quote) {
+          buf += next;
+          i++;
+        } else {
+          mode = "normal";
+        }
+      }
+      continue;
+    }
+
+    if (ch === ";") {
+      flush();
+      continue;
+    }
+    if (ch === "-" && next === "-" && (next === undefined || sql[i + 2] === undefined || /[\s]/.test(sql[i + 2]))) {
+      buf += "--";
+      i++;
+      mode = "line";
+      continue;
+    }
+    if (ch === "#") {
+      buf += ch;
+      mode = "line";
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      buf += "/*";
+      i++;
+      mode = "block";
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      mode = ch === "'" ? "single" : ch === '"' ? "double" : "backtick";
+      hasSql = true;
+    } else if (!/\s/.test(ch)) {
+      hasSql = true;
+    }
+    buf += ch;
+  }
+  flush();
+  return statements;
 }

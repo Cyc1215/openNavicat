@@ -476,8 +476,16 @@ export default function App() {
             session={activeSession}
             selectedDatabase={selectedDatabase}
             databases={activeSession.databases}
+            connectedProfiles={profiles
+              .filter((item) => Boolean(trees[item.id]?.session))
+              .map((item) => ({ id: item.id, name: item.name }))}
             viewRequest={viewRequests[activeProfile.id] ?? null}
             refreshToken={refreshTokens[activeProfile.id] ?? 0}
+            onSwitchConnection={(id) => {
+              setActiveConnectionId(id);
+              setShowConnectionInfo(false);
+              setActiveTable(null);
+            }}
             onSelectedDatabaseChange={(database) => {
               setSelectedDatabases((prev) => ({ ...prev, [activeProfile.id]: database }));
               patchTree(activeProfile.id, (tree) => ({

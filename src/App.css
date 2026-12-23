@@ -1227,6 +1227,18 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
+.editor-splitter {
+  flex: none;
+  height: 5px;
+  cursor: row-resize;
+  background: var(--border-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.editor-splitter:hover {
+  background: var(--accent);
+}
+
 .editor textarea {
   flex: 1;
   resize: none;
@@ -1239,12 +1251,41 @@ button:disabled {
   color: #dfe1e5;
 }
 
-.editor-actions {
+.editor-toolbar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 6px 0;
+  gap: 8px;
+  flex: none;
+  padding-bottom: 6px;
+}
+
+.editor-select {
+  height: 27px;
+  max-width: 240px;
+  padding: 0 8px;
+  background: #1e1f22;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: #dfe1e5;
+  font-size: calc(12px * var(--font-scale));
+  outline: none;
+}
+
+.editor-select:focus {
+  border-color: var(--accent);
+}
+
+.editor-db-select {
+  min-width: 150px;
+}
+
+.editor-run {
+  min-width: 84px;
+}
+
+html[data-theme="light"] .editor-select {
+  background: #ffffff;
+  color: #1f2328;
 }
 
 .hint {
@@ -1974,4 +2015,51 @@ table.grid tbody tr.row-selected:hover td:not(.row-number) {
 .objects-name-text {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.grid-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 4px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.batch-sub-tabs {
+  flex: none;
+  padding: 4px 12px 2px;
+}
+
+table.grid.batch-summary-table {
+  table-layout: fixed;
+  width: 100%;
+  font-family: inherit;
+}
+
+table.grid.batch-summary-table col.batch-col-sql {
+  width: 55%;
+}
+table.grid.batch-summary-table col.batch-col-info {
+  width: 33%;
+}
+table.grid.batch-summary-table col.batch-col-time {
+  width: 12%;
+}
+
+table.grid.batch-summary-table td {
+  max-width: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  vertical-align: top;
+}
+
+table.grid.batch-summary-table .batch-sql-cell {
+  font-family: var(--mono);
+}
+
+table.grid.batch-summary-table tr.batch-row-error td,
+table.grid.batch-summary-table tr.batch-row-error:hover td {
+  background: rgba(224, 85, 85, 0.1);
+  color: #ff8a8a;
 }

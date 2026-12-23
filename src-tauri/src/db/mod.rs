@@ -464,23 +464,36 @@ fn is_blob_type(type_name: &str) -> bool {
 ///
 /// The stream sqlx hands out does not carry the affected row count, so statements that return
 /// no result set go through `execute()` instead. The first keyword decides which path is taken.
-pub async fn run_sql(pool: &MySqlPool, sql: &str) -> Result<QueryResult, DbError> {
+pub async fn run_sql(
+    pool: &MySqlPool,
+    database: Option<&str>,
+    sql: &str,
+) -> Result<QueryResult, DbError> {
     let start = Instant::now();
     let sql = sql.trim();
     if sql.is_empty() {
         return Err(DbError::new("请输入要执行的 SQL"));
     }
 
+    let mut conn = pool.acquire().await?;
+    if let Some(db) = database.map(str::trim).filter(|db| !db.is_empty()) {
+        // `USE` is rejected by MySQL's prepared-statement protocol; send it as plain SQL.
+        sqlx::raw_sql(AssertSqlSafe(format!("USE {}", quote_ident(db))))
+            .execute(&mut *conn)
+            .await?;
+    }
+
     let (columns, rows, truncated, rows_affected, last_insert_id) = match statement_kind(sql) {
         StatementKind::Rows => {
-            let (mut columns, rows, truncated) = collect_rows(pool, sql, &[], MAX_SQL_ROWS).await?;
+            let (mut columns, rows, truncated) =
+                collect_rows(&mut *conn, sql, &[], MAX_SQL_ROWS).await?;
             if columns.is_empty() {
-                columns = prepared_columns(pool, sql).await;
+                columns = prepared_columns(&mut *conn, sql).await;
             }
             (columns, rows, truncated, None, None)
         }
         StatementKind::Execute => {
-            let done = sqlx::query(AssertSqlSafe(sql)).execute(pool).await?;
+            let done = sqlx::query(AssertSqlSafe(sql)).execute(&mut *conn).await?;
             let insert_id = done.last_insert_id();
             (
                 Vec::new(),
@@ -529,20 +542,26 @@ pub fn quote_ident(name: &str) -> String {
 /// A result with no rows carries no column metadata either, so the statement is prepared on its
 /// own to read its column list. Preparing does not execute it. Best effort: a statement MySQL
 /// cannot prepare just reports no columns.
-async fn prepared_columns(pool: &MySqlPool, sql: &str) -> Vec<ResultColumn> {
-    match pool.prepare(AssertSqlSafe(sql).into_sql_str()).await {
+async fn prepared_columns<'q, E>(executor: E, sql: &'q str) -> Vec<ResultColumn>
+where
+    E: Executor<'q, Database = MySql>,
+{
+    match executor.prepare(AssertSqlSafe(sql).into_sql_str()).await {
         Ok(statement) => statement.columns().iter().map(ResultColumn::from).collect(),
         Err(_) => Vec::new(),
     }
 }
 
 /// Streams rows off the server until the statement ends or `max_rows` has been collected.
-async fn collect_rows(
-    pool: &MySqlPool,
-    sql: &str,
+async fn collect_rows<'q, E>(
+    executor: E,
+    sql: &'q str,
     binds: &[u64],
     max_rows: usize,
-) -> Result<(Vec<ResultColumn>, Vec<Vec<Value>>, bool), DbError> {
+) -> Result<(Vec<ResultColumn>, Vec<Vec<Value>>, bool), DbError>
+where
+    E: Executor<'q, Database = MySql>,
+{
     let mut query = sqlx::query(AssertSqlSafe(sql));
     for value in binds {
         query = query.bind(*value);
@@ -551,7 +570,7 @@ async fn collect_rows(
     let mut columns = Vec::new();
     let mut rows: Vec<Vec<Value>> = Vec::new();
     let mut truncated = false;
-    let mut stream = query.fetch(pool);
+    let mut stream = query.fetch(executor);
     while let Some(row) = stream.next().await {
         let row: MySqlRow = row?;
         if rows.len() >= max_rows {
