@@ -181,8 +181,7 @@ export default function SessionWorkspace({
   });
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);
-  const [localRefresh, setLocalRefresh] = useState(0);
-  const refreshSignal = `${refreshToken}:${localRefresh}`;
+  const refreshSignal = String(refreshToken);
 
   useEffect(() => {
     if (!viewRequest || viewRequest.nonce === lastRequestNonce.current) return;
@@ -228,6 +227,31 @@ export default function SessionWorkspace({
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const objectsActive = activeTabId === OBJECTS_TAB_ID;
+  const [columnSchema, setColumnSchema] = useState<Record<string, string[]>>({});
+
+  useEffect(() => {
+    if (!selectedDatabase) {
+      setColumnSchema({});
+      return;
+    }
+    let cancelled = false;
+    api
+      .listDatabaseColumns(session.sessionId, selectedDatabase)
+      .then((rows) => {
+        if (cancelled) return;
+        const map: Record<string, string[]> = {};
+        for (const row of rows) {
+          (map[row.tableName] ??= []).push(row.columnName);
+        }
+        setColumnSchema(map);
+      })
+      .catch(() => {
+        if (!cancelled) setColumnSchema({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.sessionId, selectedDatabase, refreshSignal]);
 
   useEffect(() => {
     onActiveTableChange(
@@ -356,28 +380,6 @@ export default function SessionWorkspace({
             +
           </button>
         </div>
-        <label className="database-picker">
-          <span>当前库</span>
-          <select
-            value={selectedDatabase}
-            onChange={(e) => onSelectedDatabaseChange(e.target.value)}
-          >
-            {databases.map((database) => (
-              <option key={database} value={database}>
-                {database}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="ghost refresh"
-          onClick={() => {
-            onRefreshTables();
-            setLocalRefresh((value) => value + 1);
-          }}
-        >
-          刷新
-        </button>
       </div>
 
       {!activeTab && !objectsActive && (
@@ -403,6 +405,7 @@ export default function SessionWorkspace({
           database={selectedDatabase}
           refreshSignal={refreshSignal}
           onOpenTable={openTableFromObjects}
+          onRefresh={onRefreshTables}
         />
       </div>
 
@@ -429,6 +432,7 @@ export default function SessionWorkspace({
                 connections={connectedProfiles}
                 connectionId={profileId}
                 onConnectionChange={onSwitchConnection}
+                schema={columnSchema}
               />
             ) : (
               <TableTabPane
@@ -504,6 +508,7 @@ function SqlTabPane({
   connections,
   connectionId,
   onConnectionChange,
+  schema,
 }: {
   sessionId: string;
   initialSql: string;
@@ -513,6 +518,7 @@ function SqlTabPane({
   connections: { id: string; name: string }[];
   connectionId: string;
   onConnectionChange: (id: string) => void;
+  schema: Record<string, string[]>;
 }) {
   const [sql, setSql] = useState(initialSql);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
@@ -643,6 +649,7 @@ function SqlTabPane({
         onChange={setSql}
         onRun={runSql}
         height={editorHeight}
+        schema={schema}
       />
       <div
         className="editor-splitter"
@@ -956,15 +963,32 @@ function ObjectsPane({
   database,
   refreshSignal,
   onOpenTable,
+  onRefresh,
 }: {
   sessionId: string;
   database: string;
   refreshSignal: string;
   onOpenTable: (database: string, table: string) => void;
+  onRefresh: () => void;
 }) {
   const [load, setLoad] = useState<Load<TableInfo[]>>(IDLE);
   const [keyword, setKeyword] = useState("");
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; name: string } | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("blur", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("blur", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menu]);
 
   useEffect(() => {
     setSelectedName(null);
@@ -1045,6 +1069,12 @@ function ObjectsPane({
                   className={table.name === selectedName ? "row-selected" : undefined}
                   onClick={() => setSelectedName(table.name)}
                   onDoubleClick={() => onOpenTable(database, table.name)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSelectedName(table.name);
+                    setMenu({ x: e.clientX, y: e.clientY, name: table.name });
+                  }}
                   title="双击打开表"
                 >
                   <td>
@@ -1081,6 +1111,43 @@ function ObjectsPane({
       {load.status === "done" && (
         <div className="status-line">
           共 {filtered.length} 个{kw ? `（全部 ${all.length} 个）` : ""} · 双击打开表
+        </div>
+      )}
+      {menu && (
+        <div
+          className="context-menu-backdrop"
+          onMouseDown={() => setMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu(null);
+          }}
+        />
+      )}
+      {menu && (
+        <div
+          className="context-menu"
+          style={{
+            left: Math.max(8, Math.min(menu.x, window.innerWidth - 200)),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 90)),
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              onOpenTable(database, menu.name);
+              setMenu(null);
+            }}
+          >
+            打开表
+          </button>
+          <button
+            onClick={() => {
+              onRefresh();
+              setMenu(null);
+            }}
+          >
+            刷新
+          </button>
         </div>
       )}
     </section>

@@ -45,6 +45,11 @@ export interface TableInfo {
   comment: string | null;
 }
 
+export interface TableColumnRef {
+  tableName: string;
+  columnName: string;
+}
+
 export interface ColumnInfo {
   name: string;
   ordinal: number;

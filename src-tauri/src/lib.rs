@@ -54,6 +54,16 @@ async fn list_columns(
 }
 
 #[tauri::command]
+async fn list_database_columns(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+) -> Result<Vec<db::TableColumnRef>, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::list_database_columns(&pool, &database).await
+}
+
+#[tauri::command]
 async fn list_indexes(
     state: State<'_, AppState>,
     session_id: String,
@@ -99,6 +109,7 @@ pub fn run() {
             list_databases,
             list_tables,
             list_columns,
+            list_database_columns,
             list_indexes,
             fetch_table_page,
             run_sql

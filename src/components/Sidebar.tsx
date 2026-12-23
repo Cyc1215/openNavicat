@@ -206,7 +206,6 @@ export default function Sidebar({
     return tree.session?.databases.some((database) => dbMatchesOrPending(tree, database)) ?? false;
   });
 
-  const connectedCount = Object.values(trees).filter((tree) => tree.session).length;
   const menuTree = menu ? trees[menu.profile.id] ?? emptyTreeState() : null;
 
   return (
@@ -375,9 +374,7 @@ export default function Sidebar({
 
       <div className="sidebar-search">
         <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="过滤连接 / 库 / 表…" />
-        <span className="sidebar-summary">{connectedCount} 已连接</span>
       </div>
-      <div className="sidebar-tip">双击连接打开 · 右键更多操作</div>
 
       {menu && (
         <div
@@ -507,6 +504,14 @@ export default function Sidebar({
                 }}
               >
                 生成 SELECT 查询
+              </button>
+              <button
+                onClick={() => {
+                  onRefreshTables(menu.profile, menu.database);
+                  setMenu(null);
+                }}
+              >
+                刷新
               </button>
               <div className="menu-divider" />
               <button

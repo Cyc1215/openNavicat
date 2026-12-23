@@ -17,6 +17,7 @@ interface Props {
   onChange: (value: string) => void;
   onRun: () => void;
   height?: number;
+  schema: Record<string, string[]>;
 }
 
 export default function SqlEditor({
@@ -31,6 +32,7 @@ export default function SqlEditor({
   onChange,
   onRun,
   height,
+  schema,
 }: Props) {
   const onRunRef = useRef(onRun);
   onRunRef.current = onRun;
@@ -52,7 +54,7 @@ export default function SqlEditor({
 
   const extensions = useMemo(
     () => [
-      sql({ dialect: MySQL }),
+      sql({ dialect: MySQL, schema }),
       Prec.highest(
         keymap.of([
           {
@@ -72,7 +74,7 @@ export default function SqlEditor({
         ]),
       ),
     ],
-    [],
+    [schema],
   );
 
   function handleFormat() {
@@ -137,7 +139,7 @@ export default function SqlEditor({
             美化失败：{formatError}
           </span>
         ) : (
-          <span className="hint">Ctrl+Enter 执行 · 支持多条 SQL 批量执行（遇错停止）</span>
+          <span className="hint">Ctrl+Enter 执行 · Ctrl+Space 提示 · 支持批量执行（遇错停止）</span>
         )}
       </div>
       <CodeMirror
@@ -152,7 +154,7 @@ export default function SqlEditor({
           lineNumbers: true,
           highlightActiveLineGutter: true,
           foldGutter: false,
-          autocompletion: false,
+          autocompletion: true,
         }}
       />
     </div>

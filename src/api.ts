@@ -6,6 +6,7 @@ import type {
   IndexInfo,
   QueryResult,
   SessionInfo,
+  TableColumnRef,
   TableInfo,
   TablePage,
 } from "./types";
@@ -30,6 +31,9 @@ export const api = {
 
   listColumns: (sessionId: string, database: string, table: string) =>
     invoke<ColumnInfo[]>("list_columns", { sessionId, database, table }),
+
+  listDatabaseColumns: (sessionId: string, database: string) =>
+    invoke<TableColumnRef[]>("list_database_columns", { sessionId, database }),
 
   listIndexes: (sessionId: string, database: string, table: string) =>
     invoke<IndexInfo[]>("list_indexes", { sessionId, database, table }),

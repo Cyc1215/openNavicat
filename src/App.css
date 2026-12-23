@@ -545,20 +545,6 @@ button:disabled {
   border-color: var(--accent);
 }
 
-.sidebar-summary {
-  display: block;
-  margin-top: 3px;
-  font-size: calc(11px * var(--font-scale));
-  color: var(--muted);
-  text-align: right;
-}
-
-.sidebar-tip {
-  padding: 0 10px 7px;
-  color: #7f848c;
-  font-size: calc(11px * var(--font-scale));
-}
-
 .context-menu-backdrop {
   position: fixed;
   inset: 0;
@@ -1049,11 +1035,6 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
-.tab-bar > .database-picker,
-.tab-bar > .refresh {
-  align-self: center;
-}
-
 .tabs-scroll {
   display: flex;
   align-items: stretch;
@@ -1141,30 +1122,6 @@ button:disabled {
 .tab-close:hover {
   background: var(--panel-raised);
   color: #fff;
-}
-
-.database-picker {
-  margin-left: auto;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: calc(12px * var(--font-scale));
-}
-
-.database-picker select {
-  max-width: 220px;
-  height: 26px;
-  padding: 0 6px;
-  background: #1e1f22;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  color: #dfe1e5;
-}
-
-.tab-bar .refresh {
-  margin-left: 6px;
 }
 
 .pane {
@@ -1762,10 +1719,6 @@ html[data-theme="light"] .sidebar-search input {
   color: #1f2328;
 }
 
-html[data-theme="light"] .sidebar-tip {
-  color: #7a818c;
-}
-
 html[data-theme="light"] .context-menu {
   background: #ffffff;
   border-color: #c9ced8;
@@ -1881,11 +1834,6 @@ html[data-theme="light"] .tab.active {
 
 html[data-theme="light"] .tab-close:hover {
   color: #111;
-}
-
-html[data-theme="light"] .database-picker select {
-  background: #ffffff;
-  color: #1f2328;
 }
 
 html[data-theme="light"] .sub-tabs button:hover {
@@ -2107,4 +2055,83 @@ table.grid.batch-summary-table tr.batch-row-error:hover td {
 
 .data-bottom-bar .status-line {
   padding: 0;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete {
+  background: #2b2d30;
+  border: 1px solid #4b4f57;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 4px;
+  overflow: hidden;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: "Cascadia Mono", "JetBrains Mono", Consolas, "Microsoft YaHei", monospace;
+  min-width: 220px;
+  max-width: 380px;
+  max-height: 250px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  padding: 4px 10px;
+  margin: 1px 0;
+  line-height: 18px;
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #dfe1e5;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #3574f0 !important;
+  color: #ffffff !important;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon {
+  display: none !important;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: 12px;
+  font-size: calc(11.5px * var(--font-scale));
+  opacity: 0.6;
+  font-style: normal;
+}
+
+html body .cm-tooltip.cm-completionInfo {
+  background: #2b2d30;
+  border: 1px solid #4b4f57;
+  border-radius: 6px;
+  color: #dfe1e5;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: calc(12px * var(--font-scale));
+  padding: 6px 10px;
+}
+
+html[data-theme="light"] body .cm-tooltip.cm-tooltip-autocomplete,
+html[data-theme="light"] body .cm-tooltip.cm-completionInfo {
+  background: #ffffff;
+  border-color: #d0d5dd;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+html[data-theme="light"] body .cm-tooltip.cm-tooltip-autocomplete > ul > li,
+html[data-theme="light"] body .cm-tooltip.cm-completionInfo {
+  color: #24292f;
 }

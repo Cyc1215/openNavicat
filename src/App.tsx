@@ -160,11 +160,9 @@ export default function App() {
           expanded: true,
           connecting: false,
           error: null,
-          expandedDatabases: defaultDb ? { ...tree.expandedDatabases, [defaultDb]: true } : tree.expandedDatabases,
           tablesByDatabase: {},
         }));
         setActiveConnectionId(profile.id);
-        if (defaultDb) void loadTables(profile.id, defaultDb, info.sessionId);
         return info;
       } catch (reason) {
         const error = toDbError(reason);
@@ -463,6 +461,10 @@ export default function App() {
           onRefreshTables={(profile, database) => {
             const session = treesRef.current[profile.id]?.session;
             if (session) void loadTables(profile.id, database, session.sessionId);
+            setRefreshTokens((prev) => ({
+              ...prev,
+              [profile.id]: (prev[profile.id] ?? 0) + 1,
+            }));
           }}
           onOpenTable={handleOpenTable}
           onQueryTable={handleQueryTable}
@@ -499,6 +501,10 @@ export default function App() {
             onRefreshTables={() => {
               if (selectedDatabase) {
                 void loadTables(activeProfile.id, selectedDatabase, activeSession.sessionId);
+                setRefreshTokens((prev) => ({
+                  ...prev,
+                  [activeProfile.id]: (prev[activeProfile.id] ?? 0) + 1,
+                }));
               }
             }}
           />

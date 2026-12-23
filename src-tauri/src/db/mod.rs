@@ -80,6 +80,13 @@ pub struct TableInfo {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TableColumnRef {
+    pub table_name: String,
+    pub column_name: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ColumnInfo {
     pub name: String,
     pub ordinal: u64,
@@ -327,6 +334,31 @@ pub async fn list_columns(
                 key: text_cell(row, 5)?,
                 extra: text_cell(row, 6)?,
                 comment: text_cell(row, 7)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn list_database_columns(
+    pool: &MySqlPool,
+    database: &str,
+) -> Result<Vec<TableColumnRef>, DbError> {
+    let rows = sqlx::query(
+        "SELECT CONVERT(table_name USING utf8mb4) AS table_name, \
+         CONVERT(column_name USING utf8mb4) AS column_name \
+         FROM information_schema.columns \
+         WHERE table_schema = ? \
+         ORDER BY table_name, ordinal_position",
+    )
+    .bind(database)
+    .fetch_all(pool)
+    .await?;
+
+    rows.iter()
+        .map(|row| {
+            Ok(TableColumnRef {
+                table_name: text_cell(row, 0)?,
+                column_name: text_cell(row, 1)?,
             })
         })
         .collect()
