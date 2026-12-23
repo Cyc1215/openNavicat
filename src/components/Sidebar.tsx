@@ -1,5 +1,7 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "../types";
+
+const SYSTEM_DBS = new Set(["information_schema", "mysql", "performance_schema", "sys"]);
 
 export interface TablesState {
   status: "loading" | "done" | "error";
@@ -42,7 +44,44 @@ interface Props {
   onDelete: (profileId: string) => void;
   onToggleDatabase: (profile: ConnectionProfile, database: string) => void;
   onRefreshTables: (profile: ConnectionProfile, database: string) => void;
-  onOpenTable: (profileId: string, database: string, table: string) => void;
+  onOpenTable: (profileId: string, database: string, table: string, tab?: "data" | "structure") => void;
+  onQueryTable: (profileId: string, database: string, table: string) => void;
+  onNewDatabaseQuery: (profileId: string, database: string) => void;
+}
+
+type MenuState =
+  | { kind: "connection"; x: number; y: number; profile: ConnectionProfile }
+  | { kind: "database"; x: number; y: number; profile: ConnectionProfile; database: string }
+  | {
+      kind: "table";
+      x: number;
+      y: number;
+      profile: ConnectionProfile;
+      database: string;
+      table: string;
+    };
+
+function quoteIdent(name: string): string {
+  return `\`${name.replace(/`/g, "``")}\``;
+}
+
+function selectSql(database: string, table: string): string {
+  return `SELECT *\nFROM ${quoteIdent(database)}.${quoteIdent(table)}\nLIMIT 100;`;
+}
+
+function copyText(text: string) {
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(text).catch(() => undefined);
+    return;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  textarea.remove();
 }
 
 function Arrow({ expanded }: { expanded: boolean }) {
@@ -84,10 +123,33 @@ export default function Sidebar({
   onToggleDatabase,
   onRefreshTables,
   onOpenTable,
+  onQueryTable,
+  onNewDatabaseQuery,
 }: Props) {
   const [filter, setFilter] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; profile: ConnectionProfile } | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+
+  const treesRef = useRef(trees);
+  treesRef.current = trees;
+  const refreshTablesRef = useRef(onRefreshTables);
+  refreshTablesRef.current = onRefreshTables;
+
+  const keyword = filter.trim().toLowerCase();
+
+  useEffect(() => {
+    if (!keyword) return;
+    for (const profile of profiles) {
+      const tree = treesRef.current[profile.id];
+      if (!tree?.session) continue;
+      for (const database of tree.session.databases) {
+        if (SYSTEM_DBS.has(database) && !database.toLowerCase().includes(keyword)) continue;
+        if (!tree.tablesByDatabase[database]) {
+          refreshTablesRef.current(profile, database);
+        }
+      }
+    }
+  }, [keyword, profiles]);
 
   useEffect(() => {
     if (!menu) return;
@@ -108,15 +170,37 @@ export default function Sidebar({
   function openContextMenu(event: MouseEvent, profile: ConnectionProfile) {
     event.preventDefault();
     setSelectedId(profile.id);
-    setMenu({ x: event.clientX, y: event.clientY, profile });
+    setMenu({ kind: "connection", x: event.clientX, y: event.clientY, profile });
   }
 
-  const keyword = filter.trim().toLowerCase();
+  function openDbMenu(event: MouseEvent, profile: ConnectionProfile, database: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedId(profile.id);
+    setMenu({ kind: "database", x: event.clientX, y: event.clientY, profile, database });
+  }
+
+  function openTableMenu(event: MouseEvent, profile: ConnectionProfile, database: string, table: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    setSelectedId(profile.id);
+    setMenu({ kind: "table", x: event.clientX, y: event.clientY, profile, database, table });
+  }
+
+  function dbMatchesOrPending(tree: ConnectionTreeState, database: string): boolean {
+    const dbNameMatches = database.toLowerCase().includes(keyword);
+    if (dbNameMatches) return true;
+    if (SYSTEM_DBS.has(database)) return false;
+    const tables = tree.tablesByDatabase[database];
+    if (!tables || tables.status === "loading") return true;
+    return tables.data.some((table) => table.name.toLowerCase().includes(keyword));
+  }
+
   const visibleProfiles = profiles.filter((profile) => {
     if (!keyword) return true;
     const tree = trees[profile.id] ?? emptyTreeState();
     if (`${profile.name} ${profile.host}`.toLowerCase().includes(keyword)) return true;
-    return tree.session?.databases.some((database) => database.toLowerCase().includes(keyword));
+    return tree.session?.databases.some((database) => dbMatchesOrPending(tree, database)) ?? false;
   });
 
   const connectedCount = Object.values(trees).filter((tree) => tree.session).length;
@@ -140,7 +224,7 @@ export default function Sidebar({
           const selfMatches =
             keyword.length > 0 && `${profile.name} ${profile.host}`.toLowerCase().includes(keyword);
           const databases = (session?.databases ?? []).filter(
-            (database) => !keyword || selfMatches || database.toLowerCase().includes(keyword),
+            (database) => !keyword || selfMatches || dbMatchesOrPending(tree, database),
           );
 
           return (
@@ -187,14 +271,18 @@ export default function Sidebar({
                   {tree.error && <div className="tree-error">{tree.error.message}</div>}
                   {session &&
                     databases.map((database) => {
-                      const dbExpanded = Boolean(tree.expandedDatabases[database]);
+                      const dbExpanded = keyword ? true : Boolean(tree.expandedDatabases[database]);
                       const tables = tree.tablesByDatabase[database];
+                      const filteredTables = (tables?.data ?? []).filter(
+                        (table) => !keyword || selfMatches || table.name.toLowerCase().includes(keyword),
+                      );
                       const dbSelected = isActive && selectedDatabases[profile.id] === database;
                       return (
                         <div key={database}>
                           <div
                             className={`tree-row db-row${dbSelected ? " selected" : ""}`}
                             onClick={() => onToggleDatabase(profile, database)}
+                            onContextMenu={(e) => openDbMenu(e, profile, database)}
                           >
                             <Arrow expanded={dbExpanded} />
                             <DbIcon />
@@ -229,30 +317,35 @@ export default function Sidebar({
                                 </div>
                               )}
                               {tables?.status === "done" &&
-                                tables.data
-                                  .filter(
-                                    (table) =>
-                                      !keyword || selfMatches || table.name.toLowerCase().includes(keyword),
-                                  )
-                                  .map((table) => {
-                                    const tableActive =
-                                      activeTable?.connectionId === profile.id &&
-                                      activeTable.database === database &&
-                                      activeTable.table === table.name;
-                                    return (
-                                      <button
-                                        key={table.name}
-                                        className={`tree-row table-row${tableActive ? " selected" : ""}`}
-                                        title={table.comment || table.name}
-                                        onClick={() => onOpenTable(profile.id, database, table.name)}
-                                      >
-                                        <TableIcon view={table.kind === "VIEW"} />
-                                        <span className="node-text">{table.name}</span>
-                                      </button>
-                                    );
-                                  })}
-                              {tables?.status === "done" && tables.data.length === 0 && (
-                                <div className="tree-message">（空数据库）</div>
+                                filteredTables.map((table) => {
+                                  const tableActive =
+                                    activeTable?.connectionId === profile.id &&
+                                    activeTable.database === database &&
+                                    activeTable.table === table.name;
+                                  return (
+                                    <button
+                                      key={table.name}
+                                      className={`tree-row table-row${tableActive ? " selected" : ""}${
+                                        menu?.kind === "table" &&
+                                        menu.profile.id === profile.id &&
+                                        menu.database === database &&
+                                        menu.table === table.name
+                                          ? " context-active"
+                                          : ""
+                                      }`}
+                                      title={table.comment || table.name}
+                                      onClick={() => onOpenTable(profile.id, database, table.name)}
+                                      onContextMenu={(e) => openTableMenu(e, profile, database, table.name)}
+                                    >
+                                      <TableIcon view={table.kind === "VIEW"} />
+                                      <span className="node-text">{table.name}</span>
+                                    </button>
+                                  );
+                                })}
+                              {tables?.status === "done" && filteredTables.length === 0 && (
+                                <div className="tree-message">
+                                  {keyword ? "（无匹配表）" : "（空数据库）"}
+                                </div>
                               )}
                             </div>
                           )}
@@ -284,49 +377,143 @@ export default function Sidebar({
       </div>
       <div className="sidebar-tip">双击连接打开 · 右键更多操作</div>
 
-      {menu && menuTree && (
+      {menu && (
         <div
           className="context-menu"
-          style={{ left: menu.x, top: menu.y }}
+          style={{
+            left: Math.max(8, Math.min(menu.x, window.innerWidth - 220)),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 280)),
+          }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button
-            onClick={() => {
-              if (menuTree.session) onDisconnect(menu.profile.id);
-              else onOpenConnection(menu.profile);
-              setMenu(null);
-            }}
-          >
-            {menuTree.session ? "断开连接" : "打开连接"}
-          </button>
-          {menuTree.session && (
-            <button
-              onClick={() => {
-                onToggleConnection(menu.profile);
-                setMenu(null);
-              }}
-            >
-              {menuTree.expanded ? "收起连接" : "展开连接"}
-            </button>
+          {menu.kind === "connection" && menuTree && (
+            <>
+              <button
+                onClick={() => {
+                  if (menuTree.session) onDisconnect(menu.profile.id);
+                  else onOpenConnection(menu.profile);
+                  setMenu(null);
+                }}
+              >
+                {menuTree.session ? "断开连接" : "打开连接"}
+              </button>
+              {menuTree.session && (
+                <button
+                  onClick={() => {
+                    onToggleConnection(menu.profile);
+                    setMenu(null);
+                  }}
+                >
+                  {menuTree.expanded ? "收起连接" : "展开连接"}
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  onEdit(menu.profile);
+                  setMenu(null);
+                }}
+              >
+                编辑连接
+              </button>
+              <div className="menu-divider" />
+              <button
+                className="danger"
+                onClick={() => {
+                  onDelete(menu.profile.id);
+                  setMenu(null);
+                }}
+              >
+                删除连接
+              </button>
+            </>
           )}
-          <button
-            onClick={() => {
-              onEdit(menu.profile);
-              setMenu(null);
-            }}
-          >
-            编辑连接
-          </button>
-          <div className="menu-divider" />
-          <button
-            className="danger"
-            onClick={() => {
-              onDelete(menu.profile.id);
-              setMenu(null);
-            }}
-          >
-            删除连接
-          </button>
+
+          {menu.kind === "database" && (
+            <>
+              <button
+                onClick={() => {
+                  onNewDatabaseQuery(menu.profile.id, menu.database);
+                  setMenu(null);
+                }}
+              >
+                新建查询（当前库）
+              </button>
+              <button
+                onClick={() => {
+                  onToggleDatabase(menu.profile, menu.database);
+                  setMenu(null);
+                }}
+              >
+                {trees[menu.profile.id]?.expandedDatabases[menu.database] ? "收起数据库" : "展开数据库"}
+              </button>
+              <button
+                onClick={() => {
+                  if (!trees[menu.profile.id]?.expandedDatabases[menu.database]) {
+                    onToggleDatabase(menu.profile, menu.database);
+                  }
+                  onRefreshTables(menu.profile, menu.database);
+                  setMenu(null);
+                }}
+              >
+                刷新表列表
+              </button>
+              <div className="menu-divider" />
+              <button
+                onClick={() => {
+                  copyText(menu.database);
+                  setMenu(null);
+                }}
+              >
+                复制库名
+              </button>
+            </>
+          )}
+
+          {menu.kind === "table" && (
+            <>
+              <button
+                onClick={() => {
+                  onOpenTable(menu.profile.id, menu.database, menu.table, "data");
+                  setMenu(null);
+                }}
+              >
+                查看数据
+              </button>
+              <button
+                onClick={() => {
+                  onOpenTable(menu.profile.id, menu.database, menu.table, "structure");
+                  setMenu(null);
+                }}
+              >
+                查看表结构
+              </button>
+              <button
+                onClick={() => {
+                  onQueryTable(menu.profile.id, menu.database, menu.table);
+                  setMenu(null);
+                }}
+              >
+                生成 SELECT 查询
+              </button>
+              <div className="menu-divider" />
+              <button
+                onClick={() => {
+                  copyText(menu.table);
+                  setMenu(null);
+                }}
+              >
+                复制表名
+              </button>
+              <button
+                onClick={() => {
+                  copyText(selectSql(menu.database, menu.table));
+                  setMenu(null);
+                }}
+              >
+                复制 SELECT 语句
+              </button>
+            </>
+          )}
         </div>
       )}
     </aside>

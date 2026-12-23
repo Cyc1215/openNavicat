@@ -15,8 +15,8 @@ type View = { kind: "sql" } | { kind: "table"; database: string; table: string }
 type TableTab = "data" | "structure";
 
 export type ViewRequest =
-  | { kind: "sql"; nonce: number }
-  | { kind: "table"; database: string; table: string; nonce: number };
+  | { kind: "sql"; nonce: number; sql?: string }
+  | { kind: "table"; database: string; table: string; tab?: TableTab; nonce: number };
 
 type Load<T> =
   | { status: "idle" }
@@ -31,7 +31,7 @@ function quoteIdent(name: string): string {
   return `\`${name.replace(/`/g, "``")}\``;
 }
 
-function templateSql(database: string, table: string): string {
+export function templateSql(database: string, table: string): string {
   return `SELECT *\nFROM ${quoteIdent(database)}.${quoteIdent(table)}\nLIMIT 100;`;
 }
 
@@ -104,13 +104,21 @@ export default function SessionWorkspace({
       ? { kind: "table", database: viewRequest.database, table: viewRequest.table }
       : { kind: "sql" },
   );
-  const [tableTab, setTableTab] = useState<TableTab>("data");
+  const [tableTab, setTableTab] = useState<TableTab>(
+    viewRequest?.kind === "table" ? viewRequest.tab ?? "data" : "data",
+  );
   const [page, setPage] = useState(0);
   const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
   const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
   const [dataVersion, setDataVersion] = useState(0);
 
-  const [sql, setSql] = useState("");
+  const [sql, setSql] = useState(() =>
+    viewRequest?.kind === "sql" && viewRequest.sql !== undefined
+      ? viewRequest.sql
+      : viewRequest?.kind === "table"
+        ? templateSql(viewRequest.database, viewRequest.table)
+        : "",
+  );
   const [sqlIsTemplate, setSqlIsTemplate] = useState(true);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
 
@@ -125,11 +133,15 @@ export default function SessionWorkspace({
     lastRequestNonce.current = viewRequest.nonce;
     if (viewRequest.kind === "sql") {
       setView({ kind: "sql" });
+      if (viewRequest.sql !== undefined) {
+        setSql(viewRequest.sql);
+        setSqlIsTemplate(true);
+      }
       onActiveTableChange(profileId, null);
       return;
     }
     setView({ kind: "table", database: viewRequest.database, table: viewRequest.table });
-    setTableTab("data");
+    setTableTab(viewRequest.tab ?? "data");
     setPage(0);
     onActiveTableChange(profileId, {
       database: viewRequest.database,

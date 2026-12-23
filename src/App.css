@@ -392,6 +392,10 @@ button:disabled {
   color: #fff;
 }
 
+.tree-row.context-active {
+  background: rgba(53, 116, 240, 0.2);
+}
+
 .conn-row {
   font-weight: 500;
 }
@@ -432,7 +436,7 @@ button:disabled {
 }
 
 .db-row .db-icon {
-  color: #63b3ff;
+  color: #f0b35e;
 }
 
 .table-icon {
@@ -440,7 +444,7 @@ button:disabled {
 }
 
 .table-icon.view {
-  color: #66c2a5;
+  color: #b58cff;
 }
 
 .conn-label {

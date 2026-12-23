@@ -3,7 +3,7 @@ import { api, toDbError } from "./api";
 import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
 import ConnectionInfo from "./components/ConnectionInfo";
-import SessionWorkspace, { type ViewRequest } from "./components/SessionWorkspace";
+import SessionWorkspace, { templateSql, type ViewRequest } from "./components/SessionWorkspace";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
 import "./App.css";
@@ -262,16 +262,55 @@ export default function App() {
     }
   }
 
-  function handleOpenTable(profileId: string, database: string, table: string) {
+  function handleOpenTable(
+    profileId: string,
+    database: string,
+    table: string,
+    tab: "data" | "structure" = "data",
+  ) {
     const session = treesRef.current[profileId]?.session;
     if (!session) return;
     nonceRef.current += 1;
-    const request: ViewRequest = { kind: "table", database, table, nonce: nonceRef.current };
+    const request: ViewRequest = { kind: "table", database, table, tab, nonce: nonceRef.current };
     setActiveConnectionId(profileId);
     setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
     setViewRequests((prev) => ({ ...prev, [profileId]: request }));
     setShowConnectionInfo(false);
     setActiveTable({ connectionId: profileId, database, table });
+    patchTree(profileId, (tree) => ({
+      ...tree,
+      expandedDatabases: { ...tree.expandedDatabases, [database]: true },
+    }));
+  }
+
+  function handleQueryTable(profileId: string, database: string, table: string) {
+    if (!treesRef.current[profileId]?.session) return;
+    nonceRef.current += 1;
+    setActiveConnectionId(profileId);
+    setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
+    setViewRequests((prev) => ({
+      ...prev,
+      [profileId]: { kind: "sql", sql: templateSql(database, table), nonce: nonceRef.current },
+    }));
+    setShowConnectionInfo(false);
+    setActiveTable({ connectionId: profileId, database, table });
+    patchTree(profileId, (tree) => ({
+      ...tree,
+      expandedDatabases: { ...tree.expandedDatabases, [database]: true },
+    }));
+  }
+
+  function handleNewDatabaseQuery(profileId: string, database: string) {
+    if (!treesRef.current[profileId]?.session) return;
+    nonceRef.current += 1;
+    setActiveConnectionId(profileId);
+    setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
+    setViewRequests((prev) => ({
+      ...prev,
+      [profileId]: { kind: "sql", nonce: nonceRef.current },
+    }));
+    setShowConnectionInfo(false);
+    setActiveTable(null);
     patchTree(profileId, (tree) => ({
       ...tree,
       expandedDatabases: { ...tree.expandedDatabases, [database]: true },
@@ -410,6 +449,8 @@ export default function App() {
             if (session) void loadTables(profile.id, database, session.sessionId);
           }}
           onOpenTable={handleOpenTable}
+          onQueryTable={handleQueryTable}
+          onNewDatabaseQuery={handleNewDatabaseQuery}
         />
 
         {activeSession && activeProfile && !showConnectionInfo ? (
