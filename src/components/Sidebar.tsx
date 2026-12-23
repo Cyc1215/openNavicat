@@ -155,15 +155,22 @@ export default function Sidebar({
     if (!menu) return;
     const close = () => setMenu(null);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") {
+        close();
+      } else if (
+        ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)
+      ) {
+        event.preventDefault();
+      }
     };
-    window.addEventListener("mousedown", close);
+    const preventWheel = (event: WheelEvent) => event.preventDefault();
     window.addEventListener("blur", close);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("wheel", preventWheel, { passive: false });
     return () => {
-      window.removeEventListener("mousedown", close);
       window.removeEventListener("blur", close);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", preventWheel);
     };
   }, [menu]);
 
@@ -376,6 +383,17 @@ export default function Sidebar({
         <span className="sidebar-summary">{connectedCount} 已连接</span>
       </div>
       <div className="sidebar-tip">双击连接打开 · 右键更多操作</div>
+
+      {menu && (
+        <div
+          className="context-menu-backdrop"
+          onMouseDown={() => setMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu(null);
+          }}
+        />
+      )}
 
       {menu && (
         <div

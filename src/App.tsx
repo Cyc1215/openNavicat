@@ -3,8 +3,10 @@ import { api, toDbError } from "./api";
 import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
 import ConnectionInfo from "./components/ConnectionInfo";
+import SettingsModal from "./components/SettingsModal";
 import SessionWorkspace, { templateSql, type ViewRequest } from "./components/SessionWorkspace";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
+import { applySettings, loadSettings, persistSettings, type AppSettings } from "./settings";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
 import "./App.css";
 
@@ -29,6 +31,8 @@ export default function App() {
   const [modal, setModal] = useState<{ initial: ConnectionProfile | null } | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(loadSettings);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const treesRef = useRef(trees);
   const profilesRef = useRef(profiles);
@@ -39,6 +43,11 @@ export default function App() {
     profilesRef.current = profiles;
     persistProfiles(profiles);
   }, [profiles]);
+
+  useEffect(() => {
+    applySettings(settings);
+    persistSettings(settings);
+  }, [settings]);
 
   useEffect(() => {
     if (!connectMenuOpen) return;
@@ -346,15 +355,6 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="title-strip">
-        <span className="brand">openNavicat</span>
-        <span className="window-context">
-          {activeSession && activeProfile
-            ? `${activeProfile.name} (${activeSession.serverVersion})`
-            : "数据库管理工具"}
-        </span>
-      </div>
-
       <header className="ribbon">
         <div className="connect-menu-wrap" ref={connectMenuRef}>
           <button
@@ -427,6 +427,18 @@ export default function App() {
         ) : (
           <div className="active-target muted">支持同时连接多个 MySQL / MariaDB 实例</div>
         )}
+
+        <button
+          className={`ribbon-button${settingsOpen ? " active" : ""}`}
+          onClick={() => setSettingsOpen(true)}
+          title="外观与字体设置"
+        >
+          <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.65 1 1.26 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
+          </svg>
+          <span className="ribbon-label">设置</span>
+        </button>
       </header>
 
       <div className="main">
@@ -557,6 +569,10 @@ export default function App() {
           onClose={() => setModal(null)}
           onSubmit={handleModalSubmit}
         />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal settings={settings} onChange={setSettings} onClose={() => setSettingsOpen(false)} />
       )}
     </div>
   );
