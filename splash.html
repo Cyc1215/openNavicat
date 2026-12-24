@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>openNavicat</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        user-select: none;
+        font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+        background: linear-gradient(160deg, #282b30 0%, #1e1f22 100%);
+        color: #dfe1e5;
+      }
+      body[data-theme="light"] {
+        background: linear-gradient(160deg, #ffffff 0%, #eef1f6 100%);
+        color: #1f2328;
+      }
+      .splash {
+        height: 100%;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 38px 24px 20px;
+        border: 1px solid rgba(128, 128, 128, 0.25);
+      }
+      .brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .logo {
+        width: 96px;
+        height: 96px;
+        margin-bottom: 14px;
+      }
+      .name {
+        font-size: 32px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+      }
+      .version-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        margin-top: 10px;
+      }
+      .version-line {
+        flex: 1;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, #d7a637, #2ec4d6);
+      }
+      .version-line.right {
+        background: linear-gradient(90deg, #2ec4d6, #d7a637, transparent);
+      }
+      .version {
+        font-size: 13px;
+        color: #d7a637;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      body[data-theme="light"] .version {
+        color: #9a7414;
+      }
+      .loading {
+        font-size: 12px;
+        color: #9aa0a6;
+        margin-top: 14px;
+      }
+      .footer {
+        font-size: 11px;
+        color: #8a8f96;
+      }
+    </style>
+    <script>
+      try {
+        var raw = localStorage.getItem("opennavicat.settings.v1");
+        if (raw && JSON.parse(raw).theme === "light") {
+          document.documentElement.style.background = "#eef1f6";
+          document.addEventListener("DOMContentLoaded", function () {
+            document.body.dataset.theme = "light";
+          });
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body data-tauri-drag-region>
+    <div class="splash" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <img class="logo" src="/logo.png" alt="" />
+        <div class="name">openNavicat</div>
+        <div class="version-row">
+          <div class="version-line"></div>
+          <div class="version">版本 0.1.0</div>
+          <div class="version-line right"></div>
+        </div>
+        <div class="loading">正在加载工作区…</div>
+      </div>
+      <div class="footer">Copyright © 2026 openNavicat</div>
+    </div>
+  </body>
+</html>

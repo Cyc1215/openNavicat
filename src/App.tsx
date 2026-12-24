@@ -6,6 +6,7 @@ import ConnectionInfo from "./components/ConnectionInfo";
 import SettingsModal from "./components/SettingsModal";
 import SqlTransferModal from "./components/SqlTransferModal";
 import SessionWorkspace, { templateSql, type ViewRequest } from "./components/SessionWorkspace";
+import AboutModal from "./components/AboutModal";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
 import { applySettings, loadSettings, persistSettings, type AppSettings } from "./settings";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
@@ -32,6 +33,8 @@ export default function App() {
   const [modal, setModal] = useState<{ initial: ConnectionProfile | null } | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [helpMenuOpen, setHelpMenuOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -48,6 +51,7 @@ export default function App() {
   const nonceRef = useRef(1);
   const connectMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const helpMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     profilesRef.current = profiles;
@@ -60,16 +64,18 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    if (!connectMenuOpen && !toolsMenuOpen) return;
+    if (!connectMenuOpen && !toolsMenuOpen && !helpMenuOpen) return;
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
       if (!connectMenuRef.current?.contains(target)) setConnectMenuOpen(false);
       if (!toolsMenuRef.current?.contains(target)) setToolsMenuOpen(false);
+      if (!helpMenuRef.current?.contains(target)) setHelpMenuOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setConnectMenuOpen(false);
         setToolsMenuOpen(false);
+        setHelpMenuOpen(false);
       }
     }
     document.addEventListener("mousedown", onPointerDown);
@@ -78,7 +84,7 @@ export default function App() {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [connectMenuOpen, toolsMenuOpen]);
+  }, [connectMenuOpen, toolsMenuOpen, helpMenuOpen]);
 
   const updateTrees = useCallback(
     (updater: (prev: Record<string, ConnectionTreeState>) => Record<string, ConnectionTreeState>) => {
@@ -455,6 +461,34 @@ export default function App() {
           )}
         </div>
 
+        <div className="connect-menu-wrap" ref={helpMenuRef}>
+          <button
+            className={`ribbon-button${helpMenuOpen ? " active" : ""}`}
+            onClick={() => setHelpMenuOpen((open) => !open)}
+          >
+            <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.7" />
+              <circle cx="12" cy="17" r="0.6" />
+            </svg>
+            <span className="ribbon-label">
+              帮助 <span className="caret">▾</span>
+            </span>
+          </button>
+          {helpMenuOpen && (
+            <div className="dropdown-menu">
+              <button
+                onClick={() => {
+                  setHelpMenuOpen(false);
+                  setAboutOpen(true);
+                }}
+              >
+                关于
+              </button>
+            </div>
+          )}
+        </div>
+
         <button className="ribbon-button" onClick={handleNewQuery} title={activeSession ? "新建 SQL 查询" : "请先连接数据库"}>
           <span className="ribbon-glyph query-glyph">ƒ</span>
           <span className="ribbon-label">新建查询</span>
@@ -675,6 +709,8 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal settings={settings} onChange={setSettings} onClose={() => setSettingsOpen(false)} />
       )}
+
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
       {sqlTransfer && (
         <SqlTransferModal

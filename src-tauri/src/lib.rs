@@ -229,10 +229,40 @@ fn cancel_sql_transfer(state: State<'_, AppState>, task_id: String) -> Result<()
     Ok(())
 }
 
+#[tauri::command]
+fn show_main_window(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), DbError> {
+    use tauri::Manager;
+    window.maximize().map_err(|e| DbError::new(e.to_string()))?;
+    window.show().map_err(|e| DbError::new(e.to_string()))?;
+    window.set_focus().map_err(|e| DbError::new(e.to_string()))?;
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.close();
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|app| {
+            tauri::WebviewWindowBuilder::new(
+                app,
+                "splash",
+                tauri::WebviewUrl::App("splash.html".into()),
+            )
+            .title("openNavicat")
+            .inner_size(420.0, 360.0)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .center()
+            .build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             connect_mysql,
             test_connection,
@@ -253,7 +283,8 @@ pub fn run() {
             pick_sql_file,
             export_sql_file,
             run_sql_file,
-            cancel_sql_transfer
+            cancel_sql_transfer,
+            show_main_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

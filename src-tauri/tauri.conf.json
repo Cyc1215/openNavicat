@@ -16,6 +16,7 @@
         "width": 1280,
         "height": 800,
         "maximized": true,
+        "visible": false,
         "minWidth": 960,
         "minHeight": 600
       }

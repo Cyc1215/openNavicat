@@ -1650,6 +1650,40 @@ html[data-theme="light"] .idx-kind.normal {
   min-height: 0;
 }
 
+.about-modal {
+  width: 360px;
+}
+
+.about-body {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 24px 24px;
+}
+
+.about-logo {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 10px;
+}
+
+.about-name {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.about-version {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.about-desc {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
 .settings-body {
   min-height: 0;
   padding: 22px 28px 20px;
