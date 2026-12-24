@@ -1,5 +1,6 @@
 ﻿param(
   [string]$Notes = "",
+  [string]$NotesFile = "",
   [switch]$Publish,
   [switch]$SkipBuild,
   [string]$GiteeToken = $env:GITEE_TOKEN,
@@ -47,6 +48,9 @@ if (-not (Test-Path $setupExe) -or -not (Test-Path $sigPath)) {
 
 $signature = (Get-Content $sigPath -Raw).Trim()
 $pubDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+if ($NotesFile -and (Test-Path $NotesFile)) {
+  $Notes = [System.IO.File]::ReadAllText((Resolve-Path $NotesFile), [System.Text.Encoding]::UTF8).Trim()
+}
 $notesText = if ($Notes) { $Notes } else { "版本 $version 更新" }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
@@ -150,6 +154,13 @@ if (-not $ghRelease.id) {
   $ghRelease = $ghRelJson | ConvertFrom-Json
 }
 if (-not $ghRelease.id) { throw "GitHub 创建/查询 Release 失败：$ghRelJson" }
+if ($Notes -or $NotesFile) {
+  $patchObj = [ordered]@{ name = "openNavicat $tag"; body = $notesText }
+  $patchFile = Join-Path $env:TEMP "opennavicat-gh-release-patch.json"
+  [System.IO.File]::WriteAllText($patchFile, ($patchObj | ConvertTo-Json -Depth 5), $utf8NoBom)
+  Invoke-Curl ($ghAuth + @("-H", "Content-Type: application/json; charset=utf-8", "--data-binary", "@$patchFile", "-X", "PATCH", "$ghApi/releases/$($ghRelease.id)")) | Out-Null
+  Remove-Item $patchFile -Force -ErrorAction SilentlyContinue
+}
 
 foreach ($item in @(@{ path = "src-tauri/target/release-artifacts/github/latest.json"; name = "latest.json"; type = "application/json" }, @{ path = "src-tauri/target/release-artifacts/github/$setupName"; name = $setupName; type = "application/octet-stream" })) {
   $assetsJson = Invoke-Curl ($ghAuth + @("$ghApi/releases/$($ghRelease.id)/assets"))
@@ -181,6 +192,9 @@ if (-not $gtRelease.id) {
   $gtRelease = $gtRelJson | ConvertFrom-Json
 }
 if (-not $gtRelease.id) { throw "Gitee 创建/查询 Release 失败：$gtRelJson" }
+if ($Notes -or $NotesFile) {
+  Invoke-Curl (@("-s", "--max-time", "30", "-X", "PATCH", "-H", "Content-Type: application/x-www-form-urlencoded; charset=UTF-8", "-d", "access_token=$GiteeToken&tag_name=$tag&target_commitish=master&name=$gtEncName&body=$gtEncNotes", "$gtApi/releases/$($gtRelease.id)")) | Out-Null
+}
 
 $gtFiles = @(
   @{ path = "src-tauri/target/release-artifacts/gitee/latest.json"; name = "latest.json" },
