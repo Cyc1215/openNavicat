@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "../types";
 
 const SYSTEM_DBS = new Set(["information_schema", "mysql", "performance_schema", "sys"]);
@@ -133,6 +134,10 @@ export default function Sidebar({
   onDumpSql,
 }: Props) {
   const [filter, setFilter] = useState("");
+  const [filterVisible, setFilterVisible] = useState(false);
+  const filterInputRef = useRef<HTMLInputElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const navActiveRef = useRef(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [selectedTableRow, setSelectedTableRow] = useState<string | null>(null);
 
@@ -156,6 +161,47 @@ export default function Sidebar({
       }
     }
   }, [keyword, profiles]);
+
+  useEffect(() => {
+    const onMouseDown = (event: globalThis.MouseEvent) => {
+      navActiveRef.current = sidebarRef.current?.contains(event.target as Node) ?? false;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!navActiveRef.current) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if (event.key.length !== 1) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      flushSync(() => setFilterVisible(true));
+      const input = filterInputRef.current;
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  function clearOrHideFilter() {
+    if (filter) {
+      setFilter("");
+      filterInputRef.current?.focus();
+    } else {
+      setFilterVisible(false);
+    }
+  }
 
   useEffect(() => {
     if (!menu) return;
@@ -216,7 +262,7 @@ export default function Sidebar({
   const menuTree = menu ? trees[menu.profile.id] ?? emptyTreeState() : null;
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={sidebarRef}>
       <div className="sidebar-toolbar">
         <span>连接</span>
         <button className="small-action" onClick={onNewConnection} title="新建 MySQL 连接">
@@ -398,9 +444,33 @@ export default function Sidebar({
         )}
       </div>
 
-      <div className="sidebar-search">
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="过滤连接 / 库 / 表…" />
-      </div>
+      {filterVisible && (
+        <div className="sidebar-search">
+          <div className="sidebar-search-box">
+            <input
+              ref={filterInputRef}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  clearOrHideFilter();
+                }
+              }}
+              placeholder="过滤连接 / 库 / 表…"
+            />
+            <button
+              type="button"
+              className="sidebar-search-clear"
+              title={filter ? "清空过滤" : "隐藏过滤框"}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={clearOrHideFilter}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       {menu && (
         <div
