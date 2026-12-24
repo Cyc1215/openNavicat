@@ -22,9 +22,6 @@ use tokio::sync::RwLock;
 
 use crate::error::DbError;
 
-/// Rows returned at most for a statement typed in the SQL editor. Browsing a table pages
-/// through the data instead.
-pub const MAX_SQL_ROWS: usize = 1000;
 /// Largest page [`fetch_table_page`] hands out.
 pub const MAX_PAGE_ROWS: u64 = 1000;
 
@@ -140,6 +137,8 @@ pub struct TablePage {
     /// A number, or a string when the table has more than 2^53 rows.
     pub total_rows: Value,
     pub elapsed_ms: u64,
+    /// Page query with bound filter values inlined for display.
+    pub sql: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -147,7 +146,7 @@ pub struct TablePage {
 pub struct QueryResult {
     pub columns: Vec<ResultColumn>,
     pub rows: Vec<Vec<Value>>,
-    /// True when more rows matched but were cut off at [`MAX_SQL_ROWS`].
+    /// True when more rows matched but were cut off by the collection row limit.
     pub truncated: bool,
     /// Only reported for statements that do not return a result set.
     pub rows_affected: Option<u64>,
@@ -443,25 +442,102 @@ pub async fn list_indexes(
     Ok(indexes)
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterCondition {
+    pub column: String,
+    pub op: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub logic: String,
+}
+
+enum BindParam {
+    Count(u64),
+    Text(String),
+}
+
+fn sql_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+fn build_filter_where(filters: &[FilterCondition]) -> Result<(String, String, Vec<String>), DbError> {
+    if filters.is_empty() {
+        return Ok((String::new(), String::new(), Vec::new()));
+    }
+    let mut parts = Vec::with_capacity(filters.len());
+    let mut display_parts = Vec::with_capacity(filters.len());
+    let mut values = Vec::new();
+    for (index, filter) in filters.iter().enumerate() {
+        let column = filter.column.trim();
+        if column.is_empty() {
+            return Err(DbError::new("筛选列名不能为空"));
+        }
+        let op = filter.op.as_str();
+        let (expr, display_expr) = match op {
+            "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "NOT LIKE" => {
+                values.push(filter.value.clone());
+                (
+                    format!("{} {op} ?", quote_ident(column)),
+                    format!("{} {op} {}", quote_ident(column), sql_literal(&filter.value)),
+                )
+            }
+            "IS NULL" | "IS NOT NULL" => (
+                format!("{} {op}", quote_ident(column)),
+                format!("{} {op}", quote_ident(column)),
+            ),
+            _ => return Err(DbError::new(format!("不支持的筛选操作符：{op}"))),
+        };
+        if index == 0 {
+            parts.push(expr);
+            display_parts.push(display_expr);
+        } else {
+            let logic = if filter.logic.eq_ignore_ascii_case("OR") {
+                "OR"
+            } else {
+                "AND"
+            };
+            parts.push(format!("{logic} {expr}"));
+            display_parts.push(format!("{logic} {display_expr}"));
+        }
+    }
+    Ok((
+        format!(" WHERE {}", parts.join(" ")),
+        format!(" WHERE {}", display_parts.join(" ")),
+        values,
+    ))
+}
+
 pub async fn fetch_table_page(
     pool: &MySqlPool,
     database: &str,
     table: &str,
     offset: u64,
     limit: u64,
+    filters: &[FilterCondition],
 ) -> Result<TablePage, DbError> {
     let start = Instant::now();
     let qualified = format!("{}.{}", quote_ident(database), quote_ident(table));
     let limit = limit.clamp(1, MAX_PAGE_ROWS);
+    let (where_sql, where_display, filter_values) = build_filter_where(filters)?;
 
-    let count_sql = format!("SELECT COUNT(*) FROM {qualified}");
-    let total_rows: i64 = sqlx::query_scalar::<_, i64>(AssertSqlSafe(count_sql.as_str()))
-        .fetch_one(pool)
-        .await?;
+    let count_sql = format!("SELECT COUNT(*) FROM {qualified}{where_sql}");
+    let mut count_query = sqlx::query_scalar::<_, i64>(AssertSqlSafe(count_sql.as_str()));
+    for value in &filter_values {
+        count_query = count_query.bind(value.clone());
+    }
+    let total_rows: i64 = count_query.fetch_one(pool).await?;
 
-    let sql = format!("SELECT * FROM {qualified} LIMIT ? OFFSET ?");
-    let (mut columns, rows, _) =
-        collect_rows(pool, sql.as_str(), &[limit, offset], limit as usize).await?;
+    let sql = format!("SELECT * FROM {qualified}{where_sql} LIMIT ? OFFSET ?");
+    let display_sql = format!("SELECT * FROM {qualified}{where_display} LIMIT {limit} OFFSET {offset}");
+    let mut binds: Vec<BindParam> = filter_values
+        .into_iter()
+        .map(BindParam::Text)
+        .collect();
+    binds.push(BindParam::Count(limit));
+    binds.push(BindParam::Count(offset));
+    let (mut columns, rows, _) = collect_rows(pool, sql.as_str(), &binds, limit as usize).await?;
     if columns.is_empty() {
         // An empty table yields no row to take the column metadata from.
         columns = prepared_columns(pool, sql.as_str()).await;
@@ -473,6 +549,7 @@ pub async fn fetch_table_page(
         rows,
         total_rows: json!(total_rows.max(0)),
         elapsed_ms: elapsed_ms(start),
+        sql: display_sql,
     })
 }
 
@@ -550,7 +627,7 @@ pub async fn run_sql(
     let (columns, rows, truncated, rows_affected, last_insert_id) = match statement_kind(sql) {
         StatementKind::Rows => {
             let (mut columns, rows, truncated) =
-                collect_rows(&mut *conn, sql, &[], MAX_SQL_ROWS).await?;
+                collect_rows(&mut *conn, sql, &[], usize::MAX).await?;
             if columns.is_empty() {
                 columns = prepared_columns(&mut *conn, sql).await;
             }
@@ -620,7 +697,7 @@ where
 async fn collect_rows<'q, E>(
     executor: E,
     sql: &'q str,
-    binds: &[u64],
+    binds: &[BindParam],
     max_rows: usize,
 ) -> Result<(Vec<ResultColumn>, Vec<Vec<Value>>, bool), DbError>
 where
@@ -628,7 +705,10 @@ where
 {
     let mut query = sqlx::query(AssertSqlSafe(sql));
     for value in binds {
-        query = query.bind(*value);
+        query = match value {
+            BindParam::Count(v) => query.bind(*v),
+            BindParam::Text(v) => query.bind(v.clone()),
+        };
     }
 
     let mut columns = Vec::new();

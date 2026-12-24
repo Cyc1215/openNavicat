@@ -64,14 +64,6 @@ type MenuState =
       table: string;
     };
 
-function quoteIdent(name: string): string {
-  return `\`${name.replace(/`/g, "``")}\``;
-}
-
-function selectSql(database: string, table: string): string {
-  return `SELECT *\nFROM ${quoteIdent(database)}.${quoteIdent(table)}\nLIMIT 100;`;
-}
-
 function copyText(text: string) {
   if (navigator.clipboard?.writeText) {
     void navigator.clipboard.writeText(text).catch(() => undefined);
@@ -544,22 +536,6 @@ export default function Sidebar({
             <>
               <button
                 onClick={() => {
-                  onOpenTable(menu.profile.id, menu.database, menu.table, "data");
-                  setMenu(null);
-                }}
-              >
-                查看数据
-              </button>
-              <button
-                onClick={() => {
-                  onOpenTable(menu.profile.id, menu.database, menu.table, "structure");
-                  setMenu(null);
-                }}
-              >
-                查看表结构
-              </button>
-              <button
-                onClick={() => {
                   onQueryTable(menu.profile.id, menu.database, menu.table);
                   setMenu(null);
                 }}
@@ -590,14 +566,6 @@ export default function Sidebar({
                 }}
               >
                 复制表名
-              </button>
-              <button
-                onClick={() => {
-                  copyText(selectSql(menu.database, menu.table));
-                  setMenu(null);
-                }}
-              >
-                复制 SELECT 语句
               </button>
             </>
           )}

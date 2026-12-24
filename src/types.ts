@@ -24,6 +24,26 @@ export interface TablePage {
   /** A string when the count does not fit a JS number. */
   totalRows: number | string;
   elapsedMs: number;
+  sql: string;
+}
+
+export type FilterOp =
+  | "="
+  | "!="
+  | "<"
+  | "<="
+  | ">"
+  | ">="
+  | "LIKE"
+  | "NOT LIKE"
+  | "IS NULL"
+  | "IS NOT NULL";
+
+export interface FilterCondition {
+  column: string;
+  op: FilterOp;
+  value: string;
+  logic: "AND" | "OR";
 }
 
 export interface SessionInfo {

@@ -162,12 +162,27 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     assert_eq!(cell(&result, 0, "id")?, &json!(1));
     assert_eq!(cell(&result, 0, "label")?, &Value::Null);
 
-    let first = db::fetch_table_page(pool, schema, "probe", 0, 2).await?;
+    let first = db::fetch_table_page(pool, schema, "probe", 0, 2, &[]).await?;
     assert_eq!(first.rows.len(), 2);
     assert_eq!(first.total_rows, json!(5));
     assert_eq!(names(&first.columns), ["id", "seq", "big_signed"]);
-    let tail = db::fetch_table_page(pool, schema, "probe", 4, 2).await?;
+    let tail = db::fetch_table_page(pool, schema, "probe", 4, 2, &[]).await?;
     assert_eq!(tail.rows.len(), 1);
+    let filtered = db::fetch_table_page(
+        pool,
+        schema,
+        "probe",
+        0,
+        2,
+        &[db::FilterCondition {
+            column: "id".into(),
+            op: ">=".into(),
+            value: "4".into(),
+            logic: String::new(),
+        }],
+    )
+    .await?;
+    assert_eq!(filtered.total_rows, json!(2));
 
     // Zero-row results have no row to take the column list from.
     let none = db::run_sql(pool, None, &format!("SELECT id, label FROM {table} WHERE id = 999"),
@@ -184,7 +199,7 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
         ),
     )
     .await?;
-    let empty = db::fetch_table_page(pool, schema, "empty", 0, 10).await?;
+    let empty = db::fetch_table_page(pool, schema, "empty", 0, 10, &[]).await?;
     assert!(empty.rows.is_empty());
     assert_eq!(names(&empty.columns), ["a", "b"]);
 
@@ -220,7 +235,7 @@ async fn exercise(pool: &MySqlPool, schema: &str) -> TestResult<()> {
     .await?;
     let bin_result = db::run_sql(pool, None, &format!("SELECT bin_label FROM {table} WHERE id = 1")).await?;
     assert_eq!(cell(&bin_result, 0, "bin_label")?, &json!("二进制排序文本"));
-    let bin_page = db::fetch_table_page(pool, schema, "probe", 0, 1).await?;
+    let bin_page = db::fetch_table_page(pool, schema, "probe", 0, 1, &[]).await?;
     let bin_col = bin_page.columns.iter().find(|c| c.name == "bin_label").unwrap();
     assert_eq!(bin_col.type_name, "VARCHAR");
     assert!(bin_page.rows.iter().any(|row| row[19] == json!("二进制排序文本")));

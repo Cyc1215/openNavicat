@@ -9,6 +9,8 @@ import { api, toDbError } from "../api";
 import type {
   ColumnInfo,
   DbError,
+  FilterCondition,
+  FilterOp,
   IndexInfo,
   QueryResult,
   SessionInfo,
@@ -49,6 +51,18 @@ type Load<T> =
 
 const IDLE: Load<never> = { status: "idle" };
 const PAGE_SIZE = 100;
+const FILTER_OPS: FilterOp[] = [
+  "=",
+  "!=",
+  "<",
+  "<=",
+  ">",
+  ">=",
+  "LIKE",
+  "NOT LIKE",
+  "IS NULL",
+  "IS NOT NULL",
+];
 
 function quoteIdent(name: string): string {
   return `\`${name.replace(/`/g, "``")}\``;
@@ -76,9 +90,6 @@ function describeResult(result: QueryResult | TablePage): string {
     if (result.lastInsertId) parts.push(`自增 ID ${result.lastInsertId}`);
   } else {
     parts.push(`已取回 ${result.rows.length.toLocaleString("zh-CN")} 行`);
-    if (result.truncated) {
-      parts.push("已达单次查询上限 1000 行，底部翻页查看全部已取回数据，完整结果请在 SQL 中加 LIMIT");
-    }
   }
   return parts.join(" · ");
 }
@@ -647,7 +658,7 @@ function SqlTabPane({
             sql: statements[index],
             info:
               result.columns.length > 0
-                ? `返回行数：${result.rows.length.toLocaleString("zh-CN")}${result.truncated ? "（已截断）" : ""}`
+                ? `返回行数：${result.rows.length.toLocaleString("zh-CN")}`
                 : `影响行数：${(result.rowsAffected ?? 0).toLocaleString("zh-CN")}`,
             elapsedMs: result.elapsedMs,
             failed: false,
@@ -822,7 +833,11 @@ function TableTabPane({
   const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
   const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
   const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
+  const [tableComment, setTableComment] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterDrafts, setFilterDrafts] = useState<FilterCondition[]>([]);
+  const [appliedFilters, setAppliedFilters] = useState<FilterCondition[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -861,7 +876,7 @@ function TableTabPane({
     if (tableTab === "data") {
       setDataLoad({ status: "loading" });
       api
-        .fetchTablePage(sessionId, database, table, page * PAGE_SIZE, PAGE_SIZE)
+        .fetchTablePage(sessionId, database, table, page * PAGE_SIZE, PAGE_SIZE, appliedFilters)
         .then((result) => {
           if (request === dataRequest.current) setDataLoad({ status: "done", data: result });
         })
@@ -875,6 +890,14 @@ function TableTabPane({
 
     if (tableTab === "structure") {
       setStructureLoad({ status: "loading" });
+      api
+        .listTables(sessionId, database)
+        .then((tables) => {
+          if (request === dataRequest.current) {
+            setTableComment(tables.find((item) => item.name === table)?.comment ?? null);
+          }
+        })
+        .catch(() => {});
       api
         .listColumns(sessionId, database, table)
         .then((result) => {
@@ -903,9 +926,50 @@ function TableTabPane({
           setIndexLoad({ status: "error", error: toDbError(error) });
         }
       });
-  }, [sessionId, database, table, tableTab, page, dataVersion]);
+  }, [sessionId, database, table, tableTab, page, dataVersion, appliedFilters]);
 
   const pages = dataLoad.status === "done" ? pageCount(dataLoad.data.totalRows) : 1;
+  const resultColumnNames = dataLoad.status === "done" ? dataLoad.data.columns.map((c) => c.name) : [];
+
+  function toggleFilterPanel() {
+    if (!filterOpen && filterDrafts.length === 0) {
+      setFilterDrafts([
+        { column: resultColumnNames[0] ?? "", op: "=", value: "", logic: "AND" },
+      ]);
+    }
+    setFilterOpen(!filterOpen);
+  }
+
+  function updateFilterDraft(index: number, patch: Partial<FilterCondition>) {
+    setFilterDrafts((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
+  }
+
+  function addFilterRow() {
+    setFilterDrafts((prev) => [
+      ...prev,
+      { column: resultColumnNames[0] ?? "", op: "=", value: "", logic: "AND" },
+    ]);
+  }
+
+  function applyFilters() {
+    const next = filterDrafts
+      .map((row, index) => ({
+        ...row,
+        column: row.column || resultColumnNames[0] || "",
+        logic: index === 0 ? ("AND" as const) : row.logic,
+      }))
+      .filter((row) => row.column !== "");
+    setPage(0);
+    setAppliedFilters(next);
+  }
+
+  function clearFilters() {
+    setFilterDrafts([]);
+    setAppliedFilters([]);
+    setPage(0);
+  }
 
   return (
     <section
@@ -936,9 +1000,88 @@ function TableTabPane({
             索引
           </button>
         </div>
+        {tableTab === "data" && (
+          <button
+            className={`filter-toggle${filterOpen || appliedFilters.length > 0 ? " active" : ""}`}
+            onClick={toggleFilterPanel}
+          >
+            筛选
+          </button>
+        )}
       </div>
       {tableTab === "data" && (
         <>
+          {filterOpen && (
+            <div className="filter-bar">
+              {filterDrafts.map((row, index) => (
+                <div className="filter-row" key={index}>
+                  {index === 0 ? (
+                    <span className="filter-logic-spacer" />
+                  ) : (
+                    <select
+                      className="editor-select filter-logic-select"
+                      value={row.logic}
+                      onChange={(e) =>
+                        updateFilterDraft(index, { logic: e.target.value as "AND" | "OR" })
+                      }
+                    >
+                      <option value="AND">AND</option>
+                      <option value="OR">OR</option>
+                    </select>
+                  )}
+                  <select
+                    className="editor-select filter-col-select"
+                    value={row.column || resultColumnNames[0] || ""}
+                    onChange={(e) => updateFilterDraft(index, { column: e.target.value })}
+                  >
+                    {resultColumnNames.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="editor-select"
+                    value={row.op}
+                    onChange={(e) => updateFilterDraft(index, { op: e.target.value as FilterOp })}
+                  >
+                    {FILTER_OPS.map((op) => (
+                      <option key={op} value={op}>
+                        {op}
+                      </option>
+                    ))}
+                  </select>
+                  {row.op !== "IS NULL" && row.op !== "IS NOT NULL" && (
+                    <input
+                      className="editor-select filter-value-input"
+                      value={row.value}
+                      placeholder="筛选值"
+                      onChange={(e) => updateFilterDraft(index, { value: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") applyFilters();
+                      }}
+                    />
+                  )}
+                  <button
+                    className="filter-remove"
+                    title="删除条件"
+                    onClick={() =>
+                      setFilterDrafts((prev) => prev.filter((_, i) => i !== index))
+                    }
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <div className="filter-actions">
+                <button onClick={addFilterRow}>+ 添加条件</button>
+                <button className="filter-apply" onClick={applyFilters}>
+                  筛选
+                </button>
+                <button onClick={clearFilters}>清空</button>
+              </div>
+            </div>
+          )}
           {dataLoad.status === "done" && (
             <ResultGrid
               columns={dataLoad.data.columns}
@@ -959,6 +1102,11 @@ function TableTabPane({
                     ? "就绪"
                     : "加载失败"}
             </div>
+            {appliedFilters.length > 0 && dataLoad.status === "done" && (
+              <div className="filter-sql" title={dataLoad.data.sql}>
+                {dataLoad.data.sql}
+              </div>
+            )}
             {dataLoad.status === "done" && (
               <div className="pager">
                 <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
@@ -1001,6 +1149,11 @@ function TableTabPane({
                     ? "就绪"
                     : "加载失败"}
             </div>
+            {tableComment && (
+              <div className="status-line table-comment-right" title={tableComment}>
+                {tableComment}
+              </div>
+            )}
           </div>
         </>
       )}

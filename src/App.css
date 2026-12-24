@@ -1181,6 +1181,101 @@ button:disabled {
   color: #fff;
 }
 
+.filter-toggle {
+  padding: 4px 12px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.filter-toggle:hover {
+  color: #dfe1e5;
+}
+
+.filter-toggle.active {
+  background: var(--panel-raised);
+  color: #fff;
+}
+
+.filter-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-logic-spacer,
+.filter-logic-select {
+  width: 74px;
+  flex: none;
+}
+
+.filter-col-select {
+  width: 180px;
+}
+
+.filter-value-input {
+  width: 220px;
+}
+
+.filter-remove {
+  width: 22px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.filter-remove:hover {
+  background: var(--panel-raised);
+  color: #fff;
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 80px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.filter-actions button {
+  padding: 3px 10px;
+  border-radius: 4px;
+  color: var(--muted);
+  background: var(--panel-raised);
+}
+
+.filter-actions button:hover {
+  color: #fff;
+}
+
+.filter-actions .filter-apply {
+  background: var(--accent);
+  color: #fff;
+}
+
+html[data-theme="light"] .filter-toggle:hover,
+html[data-theme="light"] .filter-toggle.active,
+html[data-theme="light"] .filter-remove:hover,
+html[data-theme="light"] .filter-actions button:hover {
+  color: #1f2328;
+}
+
+html[data-theme="light"] .filter-actions .filter-apply {
+  color: #fff;
+}
+
 .pager {
   display: flex;
   align-items: center;
@@ -2077,7 +2172,27 @@ table.grid.batch-summary-table tr.batch-row-error:hover td {
 }
 
 .data-bottom-bar .status-line {
+  flex: none;
   padding: 0;
+}
+
+.data-bottom-bar .pager {
+  flex: none;
+}
+
+.filter-sql {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: Consolas, "Courier New", monospace;
+}
+
+.table-comment-right {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 html body .cm-tooltip.cm-tooltip-autocomplete {

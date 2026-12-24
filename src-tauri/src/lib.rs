@@ -82,9 +82,10 @@ async fn fetch_table_page(
     table: String,
     offset: u64,
     limit: u64,
+    filters: Vec<db::FilterCondition>,
 ) -> Result<TablePage, DbError> {
     let pool = state.pool(&session_id).await?;
-    db::fetch_table_page(&pool, &database, &table, offset, limit).await
+    db::fetch_table_page(&pool, &database, &table, offset, limit, &filters).await
 }
 
 #[tauri::command]

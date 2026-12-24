@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  FilterCondition,
   ColumnInfo,
   ConnectParams,
   DbError,
@@ -52,7 +53,8 @@ export const api = {
     table: string,
     offset: number,
     limit: number,
-  ) => invoke<TablePage>("fetch_table_page", { sessionId, database, table, offset, limit }),
+    filters: FilterCondition[] = [],
+  ) => invoke<TablePage>("fetch_table_page", { sessionId, database, table, offset, limit, filters }),
 
   runSql: (sessionId: string, sql: string, database?: string | null) =>
     invoke<QueryResult>("run_sql", { sessionId, sql, database: database ?? null }),
