@@ -7,6 +7,7 @@ import SettingsModal from "./components/SettingsModal";
 import SqlTransferModal from "./components/SqlTransferModal";
 import SessionWorkspace, { templateSql, type ViewRequest } from "./components/SessionWorkspace";
 import AboutModal from "./components/AboutModal";
+import UpdateModal from "./components/UpdateModal";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
 import { applySettings, loadSettings, persistSettings, type AppSettings } from "./settings";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
@@ -35,6 +36,7 @@ export default function App() {
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [helpMenuOpen, setHelpMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -480,6 +482,14 @@ export default function App() {
               <button
                 onClick={() => {
                   setHelpMenuOpen(false);
+                  setUpdateOpen(true);
+                }}
+              >
+                检查更新...
+              </button>
+              <button
+                onClick={() => {
+                  setHelpMenuOpen(false);
                   setAboutOpen(true);
                 }}
               >
@@ -711,6 +721,8 @@ export default function App() {
       )}
 
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
+
+      {updateOpen && <UpdateModal onClose={() => setUpdateOpen(false)} />}
 
       {sqlTransfer && (
         <SqlTransferModal

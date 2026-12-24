@@ -1684,6 +1684,91 @@ html[data-theme="light"] .idx-kind.normal {
   font-size: 12px;
 }
 
+.update-modal {
+  width: 480px;
+}
+
+.update-body {
+  min-height: 0;
+  padding: 16px 20px 18px;
+}
+
+.update-source-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.update-source-row .editor-select {
+  flex: 1;
+}
+
+.update-content {
+  margin-top: 14px;
+  min-height: 72px;
+}
+
+.update-content .status-line {
+  padding: 8px 0;
+}
+
+.update-uptodate {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.update-uptodate .muted {
+  font-size: 12px;
+}
+
+.update-new-title {
+  font-weight: 600;
+}
+
+.update-new-title .muted {
+  font-weight: normal;
+  font-size: 12px;
+}
+
+.update-notes {
+  margin: 10px 0 0;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(127, 127, 127, 0.08);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-progress-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel-raised);
+  overflow: hidden;
+}
+
+.update-progress-bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.update-restart-hint {
+  font-size: 12px;
+}
+
 .settings-body {
   min-height: 0;
   padding: 22px 28px 20px;

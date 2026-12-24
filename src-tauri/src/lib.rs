@@ -1,5 +1,6 @@
 pub mod db;
 pub mod error;
+pub mod updater;
 
 use db::{AppState, ConnectParams, QueryResult, SessionInfo, TablePage};
 use error::DbError;
@@ -244,6 +245,7 @@ fn show_main_window(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resu
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .setup(|app| {
             tauri::WebviewWindowBuilder::new(
@@ -284,7 +286,9 @@ pub fn run() {
             export_sql_file,
             run_sql_file,
             cancel_sql_transfer,
-            show_main_window
+            show_main_window,
+            updater::check_update,
+            updater::install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

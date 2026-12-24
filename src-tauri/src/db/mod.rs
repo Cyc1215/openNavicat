@@ -161,6 +161,7 @@ pub struct AppState {
     transfer_cancels: std::sync::Mutex<
         HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     >,
+    pub pending_update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 impl AppState {

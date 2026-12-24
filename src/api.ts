@@ -18,6 +18,8 @@ import type {
   TableDiff,
   TableInfo,
   TablePage,
+  UpdateCheckOutcome,
+  UpdateProgress,
 } from "./types";
 
 /** A rejected `invoke()` carries whatever the command returned as its error. */
@@ -124,4 +126,13 @@ export const api = {
 
   cancelSqlTransfer: (taskId: string) =>
     invoke<void>("cancel_sql_transfer", { taskId }),
+
+  checkUpdate: (source: string) =>
+    invoke<UpdateCheckOutcome>("check_update", { source }),
+
+  installUpdate: (onProgress: (progress: UpdateProgress) => void) => {
+    const channel = new Channel<UpdateProgress>();
+    channel.onmessage = onProgress;
+    return invoke<void>("install_update", { channel });
+  },
 };

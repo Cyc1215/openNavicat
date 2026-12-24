@@ -46,6 +46,19 @@ export interface FilterCondition {
   logic: "AND" | "OR";
 }
 
+export interface UpdateCheckOutcome {
+  available: boolean;
+  currentVersion: string;
+  version: string | null;
+  notes: string | null;
+  source: string;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
+}
+
 export interface SessionInfo {
   sessionId: string;
   serverVersion: string;
