@@ -178,3 +178,15 @@ export interface ImportSummary {
   elapsedMs: number;
   errors: string[];
 }
+
+export interface CharsetInfo {
+  name: string;
+  defaultCollation: string;
+  collations: string[];
+}
+
+export interface DatabaseMeta {
+  name: string;
+  charset: string | null;
+  collation: string | null;
+}

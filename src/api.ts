@@ -1,5 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  CharsetInfo,
+  DatabaseMeta,
   FilterCondition,
   ColumnInfo,
   ConnectParams,
@@ -36,6 +38,9 @@ export const api = {
   testConnection: (params: ConnectParams) =>
     invoke<string>("test_connection", { params }),
   disconnect: (sessionId: string) => invoke<void>("disconnect", { sessionId }),
+
+  listDatabases: (sessionId: string) =>
+    invoke<string[]>("list_databases", { sessionId }),
 
   listTables: (sessionId: string, database: string) =>
     invoke<TableInfo[]>("list_tables", { sessionId, database }),
@@ -126,6 +131,46 @@ export const api = {
 
   cancelSqlTransfer: (taskId: string) =>
     invoke<void>("cancel_sql_transfer", { taskId }),
+
+  listCharsets: (sessionId: string) =>
+    invoke<CharsetInfo[]>("list_charsets", { sessionId }),
+
+  getDatabaseInfo: (sessionId: string, database: string) =>
+    invoke<DatabaseMeta>("get_database_info", { sessionId, database }),
+
+  createDatabase: (
+    sessionId: string,
+    name: string,
+    charset: string | null,
+    collation: string | null,
+  ) => invoke<void>("create_database", { sessionId, name, charset, collation }),
+
+  alterDatabase: (
+    sessionId: string,
+    name: string,
+    charset: string | null,
+    collation: string | null,
+  ) => invoke<void>("alter_database", { sessionId, name, charset, collation }),
+
+  dropDatabase: (sessionId: string, name: string) =>
+    invoke<void>("drop_database", { sessionId, name }),
+
+  renameTable: (sessionId: string, database: string, table: string, newName: string) =>
+    invoke<void>("rename_table", { sessionId, database, table, newName }),
+
+  truncateTable: (sessionId: string, database: string, table: string) =>
+    invoke<void>("truncate_table", { sessionId, database, table }),
+
+  dropTable: (sessionId: string, database: string, table: string, isView: boolean) =>
+    invoke<void>("drop_table", { sessionId, database, table, isView }),
+
+  duplicateTable: (
+    sessionId: string,
+    database: string,
+    sourceTable: string,
+    newTable: string,
+    includeData: boolean,
+  ) => invoke<void>("duplicate_table", { sessionId, database, sourceTable, newTable, includeData }),
 
   checkUpdate: (source: string) =>
     invoke<UpdateCheckOutcome>("check_update", { source }),

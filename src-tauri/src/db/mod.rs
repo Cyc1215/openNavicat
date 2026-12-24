@@ -1,5 +1,6 @@
 //! MySQL sessions, schema metadata and statement execution.
 
+pub mod ops;
 pub mod sync;
 pub mod transfer;
 pub mod value;

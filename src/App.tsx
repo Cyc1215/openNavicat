@@ -5,7 +5,13 @@ import ConnectionForm from "./components/ConnectionForm";
 import ConnectionInfo from "./components/ConnectionInfo";
 import SettingsModal from "./components/SettingsModal";
 import SqlTransferModal from "./components/SqlTransferModal";
-import SessionWorkspace, { templateSql, type ViewRequest } from "./components/SessionWorkspace";
+import DatabaseModal from "./components/DatabaseModal";
+import ObjectActionModal, { type ObjectAction } from "./components/ObjectActionModal";
+import SessionWorkspace, {
+  templateSql,
+  type TableMutation,
+  type ViewRequest,
+} from "./components/SessionWorkspace";
 import AboutModal from "./components/AboutModal";
 import UpdateModal from "./components/UpdateModal";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
@@ -47,6 +53,18 @@ export default function App() {
     database: string;
     table: string | null;
   } | null>(null);
+  const [dbModal, setDbModal] = useState<{
+    mode: "create" | "edit";
+    profileId: string;
+    sessionId: string;
+    database?: string;
+  } | null>(null);
+  const [objectAction, setObjectAction] = useState<{
+    profileId: string;
+    sessionId: string;
+    action: ObjectAction;
+  } | null>(null);
+  const [tableMutations, setTableMutations] = useState<Record<string, TableMutation>>({});
 
   const treesRef = useRef(trees);
   const profilesRef = useRef(profiles);
@@ -383,6 +401,123 @@ export default function App() {
     setActiveTable((prev) => (prev?.connectionId === activeConnectionId ? null : prev));
   }
 
+  const refreshDatabases = useCallback(
+    async (profileId: string, sessionId: string, options?: { select?: string; removed?: string }) => {
+      try {
+        const databases = await api.listDatabases(sessionId);
+        patchTree(profileId, (tree) => {
+          if (tree.session?.sessionId !== sessionId) return tree;
+          const expandedDatabases = { ...tree.expandedDatabases };
+          const tablesByDatabase = { ...tree.tablesByDatabase };
+          if (options?.removed) {
+            delete expandedDatabases[options.removed];
+            delete tablesByDatabase[options.removed];
+          }
+          return {
+            ...tree,
+            session: { ...tree.session, databases },
+            expandedDatabases,
+            tablesByDatabase,
+          };
+        });
+        setSelectedDatabases((prev) => {
+          const current = prev[profileId];
+          if (options?.select && databases.includes(options.select)) {
+            return { ...prev, [profileId]: options.select };
+          }
+          if (options?.removed && current === options.removed) {
+            return { ...prev, [profileId]: pickDefaultDatabase(databases) };
+          }
+          if (!current || !databases.includes(current)) {
+            return { ...prev, [profileId]: pickDefaultDatabase(databases) };
+          }
+          return prev;
+        });
+      } catch (reason) {
+        window.alert(`刷新数据库列表失败：${toDbError(reason).message}`);
+      }
+    },
+    [patchTree],
+  );
+
+  const openTableAction = useCallback((profileId: string, action: ObjectAction) => {
+    const sessionId = treesRef.current[profileId]?.session?.sessionId;
+    if (!sessionId) return;
+    setObjectAction({ profileId, sessionId, action });
+  }, []);
+
+  const handleObjectActionDone = useCallback(
+    (
+      profileId: string,
+      sessionId: string,
+      result: { action: ObjectAction; newName?: string },
+    ) => {
+      const { action, newName } = result;
+      if (action.kind === "dropDatabase") {
+        nonceRef.current += 1;
+        setTableMutations((prev) => ({
+          ...prev,
+          [profileId]: {
+            kind: "dropDatabase",
+            database: action.database,
+            nonce: nonceRef.current,
+          },
+        }));
+        setActiveTable((prev) =>
+          prev?.connectionId === profileId && prev.database === action.database ? null : prev,
+        );
+        void refreshDatabases(profileId, sessionId, { removed: action.database });
+        return;
+      }
+
+      if (action.kind === "renameTable" && newName) {
+        nonceRef.current += 1;
+        setTableMutations((prev) => ({
+          ...prev,
+          [profileId]: {
+            kind: "rename",
+            database: action.database,
+            table: action.table,
+            newName,
+            nonce: nonceRef.current,
+          },
+        }));
+        setActiveTable((prev) =>
+          prev?.connectionId === profileId &&
+          prev.database === action.database &&
+          prev.table === action.table
+            ? { ...prev, table: newName }
+            : prev,
+        );
+      } else if (action.kind === "dropTable") {
+        nonceRef.current += 1;
+        setTableMutations((prev) => ({
+          ...prev,
+          [profileId]: {
+            kind: "drop",
+            database: action.database,
+            table: action.table,
+            nonce: nonceRef.current,
+          },
+        }));
+        setActiveTable((prev) =>
+          prev?.connectionId === profileId &&
+          prev.database === action.database &&
+          prev.table === action.table
+            ? null
+            : prev,
+        );
+      }
+
+      void loadTables(profileId, action.database, sessionId);
+      setRefreshTokens((prev) => ({
+        ...prev,
+        [profileId]: (prev[profileId] ?? 0) + 1,
+      }));
+    },
+    [loadTables, refreshDatabases],
+  );
+
   const handleActiveTableChange = useCallback(
     (profileId: string, table: { database: string; table: string } | null) => {
       setActiveTable(table ? { connectionId: profileId, ...table } : null);
@@ -596,6 +731,29 @@ export default function App() {
               setSqlTransfer({ mode: "export", profileId, sessionId, database, table: table ?? null });
             }
           }}
+          onCreateDatabase={(profileId) => {
+            const sessionId = treesRef.current[profileId]?.session?.sessionId;
+            if (sessionId) setDbModal({ mode: "create", profileId, sessionId });
+          }}
+          onEditDatabase={(profileId, database) => {
+            const sessionId = treesRef.current[profileId]?.session?.sessionId;
+            if (sessionId) setDbModal({ mode: "edit", profileId, sessionId, database });
+          }}
+          onDropDatabase={(profileId, database) =>
+            openTableAction(profileId, { kind: "dropDatabase", database })
+          }
+          onRenameTable={(profileId, database, table, isView) =>
+            openTableAction(profileId, { kind: "renameTable", database, table, isView })
+          }
+          onDuplicateTable={(profileId, database, table) =>
+            openTableAction(profileId, { kind: "duplicateTable", database, table })
+          }
+          onTruncateTable={(profileId, database, table) =>
+            openTableAction(profileId, { kind: "truncateTable", database, table })
+          }
+          onDropTable={(profileId, database, table, isView) =>
+            openTableAction(profileId, { kind: "dropTable", database, table, isView })
+          }
         />
 
         {activeSession && activeProfile && !showConnectionInfo ? (
@@ -609,6 +767,7 @@ export default function App() {
               .filter((item) => Boolean(trees[item.id]?.session))
               .map((item) => ({ id: item.id, name: item.name }))}
             viewRequest={viewRequests[activeProfile.id] ?? null}
+            tableMutation={tableMutations[activeProfile.id] ?? null}
             refreshToken={refreshTokens[activeProfile.id] ?? 0}
             onSwitchConnection={(id) => {
               setActiveConnectionId(id);
@@ -634,6 +793,18 @@ export default function App() {
                 }));
               }
             }}
+            onRenameTable={(database, table, isView) =>
+              openTableAction(activeProfile.id, { kind: "renameTable", database, table, isView })
+            }
+            onDuplicateTable={(database, table) =>
+              openTableAction(activeProfile.id, { kind: "duplicateTable", database, table })
+            }
+            onTruncateTable={(database, table) =>
+              openTableAction(activeProfile.id, { kind: "truncateTable", database, table })
+            }
+            onDropTable={(database, table, isView) =>
+              openTableAction(activeProfile.id, { kind: "dropTable", database, table, isView })
+            }
           />
         ) : activeProfile ? (
           <ConnectionInfo
@@ -738,6 +909,31 @@ export default function App() {
               [sqlTransfer.profileId]: (prev[sqlTransfer.profileId] ?? 0) + 1,
             }));
           }}
+        />
+      )}
+
+      {dbModal && (
+        <DatabaseModal
+          mode={dbModal.mode}
+          sessionId={dbModal.sessionId}
+          initialDatabase={dbModal.database}
+          onClose={() => setDbModal(null)}
+          onSuccess={(database) => {
+            void refreshDatabases(dbModal.profileId, dbModal.sessionId, {
+              select: dbModal.mode === "create" ? database : undefined,
+            });
+          }}
+        />
+      )}
+
+      {objectAction && (
+        <ObjectActionModal
+          sessionId={objectAction.sessionId}
+          action={objectAction.action}
+          onClose={() => setObjectAction(null)}
+          onDone={(result) =>
+            handleObjectActionDone(objectAction.profileId, objectAction.sessionId, result)
+          }
         />
       )}
     </div>

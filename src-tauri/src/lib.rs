@@ -231,6 +231,107 @@ fn cancel_sql_transfer(state: State<'_, AppState>, task_id: String) -> Result<()
 }
 
 #[tauri::command]
+async fn list_charsets(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<Vec<db::ops::CharsetInfo>, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::list_charsets(&pool).await
+}
+
+#[tauri::command]
+async fn get_database_info(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+) -> Result<db::ops::DatabaseMeta, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::get_database_info(&pool, &database).await
+}
+
+#[tauri::command]
+async fn create_database(
+    state: State<'_, AppState>,
+    session_id: String,
+    name: String,
+    charset: Option<String>,
+    collation: Option<String>,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::create_database(&pool, &name, charset.as_deref(), collation.as_deref()).await
+}
+
+#[tauri::command]
+async fn alter_database(
+    state: State<'_, AppState>,
+    session_id: String,
+    name: String,
+    charset: Option<String>,
+    collation: Option<String>,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::alter_database(&pool, &name, charset.as_deref(), collation.as_deref()).await
+}
+
+#[tauri::command]
+async fn drop_database(
+    state: State<'_, AppState>,
+    session_id: String,
+    name: String,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::drop_database(&pool, &name).await
+}
+
+#[tauri::command]
+async fn rename_table(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+    new_name: String,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::rename_table(&pool, &database, &table, &new_name).await
+}
+
+#[tauri::command]
+async fn truncate_table(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::truncate_table(&pool, &database, &table).await
+}
+
+#[tauri::command]
+async fn drop_table(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+    is_view: bool,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::drop_table(&pool, &database, &table, is_view).await
+}
+
+#[tauri::command]
+async fn duplicate_table(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    source_table: String,
+    new_table: String,
+    include_data: bool,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::duplicate_table(&pool, &database, &source_table, &new_table, include_data).await
+}
+
+#[tauri::command]
 fn show_main_window(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), DbError> {
     use tauri::Manager;
     window.maximize().map_err(|e| DbError::new(e.to_string()))?;
@@ -288,6 +389,15 @@ pub fn run() {
             export_sql_file,
             run_sql_file,
             cancel_sql_transfer,
+            list_charsets,
+            get_database_info,
+            create_database,
+            alter_database,
+            drop_database,
+            rename_table,
+            truncate_table,
+            drop_table,
+            duplicate_table,
             show_main_window,
             updater::check_update,
             updater::install_update

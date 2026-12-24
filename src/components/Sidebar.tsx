@@ -51,6 +51,13 @@ interface Props {
   onNewDatabaseQuery: (profileId: string, database: string) => void;
   onRunSqlFile: (profileId: string, database: string) => void;
   onDumpSql: (profileId: string, database: string, table?: string) => void;
+  onCreateDatabase: (profileId: string) => void;
+  onEditDatabase: (profileId: string, database: string) => void;
+  onDropDatabase: (profileId: string, database: string) => void;
+  onRenameTable: (profileId: string, database: string, table: string, isView: boolean) => void;
+  onDuplicateTable: (profileId: string, database: string, table: string) => void;
+  onTruncateTable: (profileId: string, database: string, table: string) => void;
+  onDropTable: (profileId: string, database: string, table: string, isView: boolean) => void;
 }
 
 type MenuState =
@@ -63,6 +70,7 @@ type MenuState =
       profile: ConnectionProfile;
       database: string;
       table: string;
+      isView: boolean;
     };
 
 function copyText(text: string) {
@@ -132,6 +140,13 @@ export default function Sidebar({
   onNewDatabaseQuery,
   onRunSqlFile,
   onDumpSql,
+  onCreateDatabase,
+  onEditDatabase,
+  onDropDatabase,
+  onRenameTable,
+  onDuplicateTable,
+  onTruncateTable,
+  onDropTable,
 }: Props) {
   const [filter, setFilter] = useState("");
   const [filterVisible, setFilterVisible] = useState(false);
@@ -237,10 +252,16 @@ export default function Sidebar({
     setMenu({ kind: "database", x: event.clientX, y: event.clientY, profile, database });
   }
 
-  function openTableMenu(event: MouseEvent, profile: ConnectionProfile, database: string, table: string) {
+  function openTableMenu(
+    event: MouseEvent,
+    profile: ConnectionProfile,
+    database: string,
+    table: string,
+    isView: boolean,
+  ) {
     event.preventDefault();
     event.stopPropagation();
-    setMenu({ kind: "table", x: event.clientX, y: event.clientY, profile, database, table });
+    setMenu({ kind: "table", x: event.clientX, y: event.clientY, profile, database, table, isView });
   }
 
   function dbMatchesOrPending(tree: ConnectionTreeState, database: string): boolean {
@@ -407,7 +428,13 @@ export default function Sidebar({
                                       onDoubleClick={() => onOpenTable(profile.id, database, table.name)}
                                       onContextMenu={(e) => {
                                         setSelectedTableRow(tableKey);
-                                        openTableMenu(e, profile, database, table.name);
+                                        openTableMenu(
+                                          e,
+                                          profile,
+                                          database,
+                                          table.name,
+                                          table.kind === "VIEW",
+                                        );
                                       }}
                                     >
                                       <TableIcon view={table.kind === "VIEW"} />
@@ -488,7 +515,7 @@ export default function Sidebar({
           className="context-menu"
           style={{
             left: Math.max(8, Math.min(menu.x, window.innerWidth - 220)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 280)),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 360)),
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -504,14 +531,24 @@ export default function Sidebar({
                 {menuTree.session ? "断开连接" : "打开连接"}
               </button>
               {menuTree.session && (
-                <button
-                  onClick={() => {
-                    onToggleConnection(menu.profile);
-                    setMenu(null);
-                  }}
-                >
-                  {menuTree.expanded ? "收起连接" : "展开连接"}
-                </button>
+                <>
+                  <button
+                    onClick={() => {
+                      onToggleConnection(menu.profile);
+                      setMenu(null);
+                    }}
+                  >
+                    {menuTree.expanded ? "收起连接" : "展开连接"}
+                  </button>
+                  <button
+                    onClick={() => {
+                      onCreateDatabase(menu.profile.id);
+                      setMenu(null);
+                    }}
+                  >
+                    新建数据库...
+                  </button>
+                </>
               )}
               <button
                 onClick={() => {
@@ -599,6 +636,28 @@ export default function Sidebar({
               >
                 复制库名
               </button>
+              {!SYSTEM_DBS.has(menu.database) && (
+                <>
+                  <div className="menu-divider" />
+                  <button
+                    onClick={() => {
+                      onEditDatabase(menu.profile.id, menu.database);
+                      setMenu(null);
+                    }}
+                  >
+                    编辑数据库...
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      onDropDatabase(menu.profile.id, menu.database);
+                      setMenu(null);
+                    }}
+                  >
+                    删除数据库...
+                  </button>
+                </>
+              )}
             </>
           )}
 
@@ -636,6 +695,45 @@ export default function Sidebar({
                 }}
               >
                 复制表名
+              </button>
+              <div className="menu-divider" />
+              <button
+                onClick={() => {
+                  onRenameTable(menu.profile.id, menu.database, menu.table, menu.isView);
+                  setMenu(null);
+                }}
+              >
+                重命名...
+              </button>
+              {!menu.isView && (
+                <>
+                  <button
+                    onClick={() => {
+                      onDuplicateTable(menu.profile.id, menu.database, menu.table);
+                      setMenu(null);
+                    }}
+                  >
+                    复制表...
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      onTruncateTable(menu.profile.id, menu.database, menu.table);
+                      setMenu(null);
+                    }}
+                  >
+                    清空表...
+                  </button>
+                </>
+              )}
+              <button
+                className="danger"
+                onClick={() => {
+                  onDropTable(menu.profile.id, menu.database, menu.table, menu.isView);
+                  setMenu(null);
+                }}
+              >
+                {menu.isView ? "删除视图..." : "删除表..."}
               </button>
             </>
           )}

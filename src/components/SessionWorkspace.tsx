@@ -41,6 +41,11 @@ export type ViewRequest =
   | { kind: "objects"; database: string; nonce: number }
   | { kind: "table"; database: string; table: string; tab?: TableTab; nonce: number };
 
+export type TableMutation =
+  | { kind: "rename"; database: string; table: string; newName: string; nonce: number }
+  | { kind: "drop"; database: string; table: string; nonce: number }
+  | { kind: "dropDatabase"; database: string; nonce: number };
+
 const OBJECTS_TAB_ID = "objects";
 
 type Load<T> =
@@ -119,11 +124,16 @@ interface Props {
   databases: string[];
   connectedProfiles: { id: string; name: string }[];
   viewRequest: ViewRequest | null;
+  tableMutation: TableMutation | null;
   refreshToken: number;
   onSelectedDatabaseChange: (database: string) => void;
   onSwitchConnection: (profileId: string) => void;
   onActiveTableChange: (profileId: string, table: { database: string; table: string } | null) => void;
   onRefreshTables: () => void;
+  onRenameTable: (database: string, table: string, isView: boolean) => void;
+  onDuplicateTable: (database: string, table: string) => void;
+  onTruncateTable: (database: string, table: string) => void;
+  onDropTable: (database: string, table: string, isView: boolean) => void;
 }
 
 export default function SessionWorkspace({
@@ -133,11 +143,16 @@ export default function SessionWorkspace({
   databases,
   connectedProfiles,
   viewRequest,
+  tableMutation,
   refreshToken,
   onSelectedDatabaseChange,
   onSwitchConnection,
   onActiveTableChange,
   onRefreshTables,
+  onRenameTable,
+  onDuplicateTable,
+  onTruncateTable,
+  onDropTable,
 }: Props) {
   const nextIdRef = useRef(2);
 
@@ -192,7 +207,51 @@ export default function SessionWorkspace({
   });
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);
+  const lastMutationNonce = useRef(tableMutation?.nonce ?? 0);
   const refreshSignal = String(refreshToken);
+
+  useEffect(() => {
+    if (!tableMutation || tableMutation.nonce === lastMutationNonce.current) return;
+    lastMutationNonce.current = tableMutation.nonce;
+
+    setTabState((prev) => {
+      if (tableMutation.kind === "rename") {
+        return {
+          ...prev,
+          tabs: prev.tabs.map((tab) =>
+            tab.kind === "table" &&
+            tab.database === tableMutation.database &&
+            tab.table === tableMutation.table
+              ? {
+                  ...tab,
+                  table: tableMutation.newName,
+                  title: `${tab.database}.${tableMutation.newName}`,
+                }
+              : tab,
+          ),
+        };
+      }
+      const shouldClose = (tab: TabItem) => {
+        if (tab.kind !== "table") return false;
+        if (tableMutation.kind === "dropDatabase") {
+          return tab.database === tableMutation.database;
+        }
+        return tab.database === tableMutation.database && tab.table === tableMutation.table;
+      };
+      const remaining = prev.tabs.filter((tab) => !shouldClose(tab));
+      if (remaining.length === prev.tabs.length) return prev;
+      const activeStillExists =
+        prev.activeTabId === OBJECTS_TAB_ID || remaining.some((tab) => tab.id === prev.activeTabId);
+      return {
+        tabs: remaining,
+        activeTabId: activeStillExists
+          ? prev.activeTabId
+          : remaining.length > 0
+            ? remaining[remaining.length - 1].id
+            : OBJECTS_TAB_ID,
+      };
+    });
+  }, [tableMutation]);
 
   useEffect(() => {
     if (!viewRequest || viewRequest.nonce === lastRequestNonce.current) return;
@@ -478,6 +537,10 @@ export default function SessionWorkspace({
           refreshSignal={refreshSignal}
           onOpenTable={openTableFromObjects}
           onRefresh={onRefreshTables}
+          onRenameTable={onRenameTable}
+          onDuplicateTable={onDuplicateTable}
+          onTruncateTable={onTruncateTable}
+          onDropTable={onDropTable}
         />
       </div>
 
@@ -1228,17 +1291,25 @@ function ObjectsPane({
   refreshSignal,
   onOpenTable,
   onRefresh,
+  onRenameTable,
+  onDuplicateTable,
+  onTruncateTable,
+  onDropTable,
 }: {
   sessionId: string;
   database: string;
   refreshSignal: string;
   onOpenTable: (database: string, table: string) => void;
   onRefresh: () => void;
+  onRenameTable: (database: string, table: string, isView: boolean) => void;
+  onDuplicateTable: (database: string, table: string) => void;
+  onTruncateTable: (database: string, table: string) => void;
+  onDropTable: (database: string, table: string, isView: boolean) => void;
 }) {
   const [load, setLoad] = useState<Load<TableInfo[]>>(IDLE);
   const [keyword, setKeyword] = useState("");
   const [selectedName, setSelectedName] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number; name: string } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; name: string; isView: boolean } | null>(null);
 
   useEffect(() => {
     if (!menu) return;
@@ -1295,6 +1366,36 @@ function ObjectsPane({
           >
             打开表
           </button>
+          <button
+            disabled={!selectedRow}
+            onClick={() =>
+              selectedRow && onRenameTable(database, selectedRow.name, selectedRow.kind === "VIEW")
+            }
+          >
+            重命名
+          </button>
+          <button
+            disabled={!selectedRow || selectedRow.kind === "VIEW"}
+            onClick={() => selectedRow && onDuplicateTable(database, selectedRow.name)}
+          >
+            复制表
+          </button>
+          <button
+            className="objects-danger-btn"
+            disabled={!selectedRow || selectedRow.kind === "VIEW"}
+            onClick={() => selectedRow && onTruncateTable(database, selectedRow.name)}
+          >
+            清空
+          </button>
+          <button
+            className="objects-danger-btn"
+            disabled={!selectedRow}
+            onClick={() =>
+              selectedRow && onDropTable(database, selectedRow.name, selectedRow.kind === "VIEW")
+            }
+          >
+            删除
+          </button>
           <span className="muted objects-db-label">{database || "未选择数据库"}</span>
         </div>
         <input
@@ -1337,7 +1438,12 @@ function ObjectsPane({
                     e.preventDefault();
                     e.stopPropagation();
                     setSelectedName(table.name);
-                    setMenu({ x: e.clientX, y: e.clientY, name: table.name });
+                    setMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      name: table.name,
+                      isView: table.kind === "VIEW",
+                    });
                   }}
                   title="双击打开表"
                 >
@@ -1392,7 +1498,7 @@ function ObjectsPane({
           className="context-menu"
           style={{
             left: Math.max(8, Math.min(menu.x, window.innerWidth - 200)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 90)),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - 240)),
           }}
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -1411,6 +1517,45 @@ function ObjectsPane({
             }}
           >
             刷新
+          </button>
+          <div className="menu-divider" />
+          <button
+            onClick={() => {
+              onRenameTable(database, menu.name, menu.isView);
+              setMenu(null);
+            }}
+          >
+            重命名...
+          </button>
+          {!menu.isView && (
+            <>
+              <button
+                onClick={() => {
+                  onDuplicateTable(database, menu.name);
+                  setMenu(null);
+                }}
+              >
+                复制表...
+              </button>
+              <button
+                className="danger"
+                onClick={() => {
+                  onTruncateTable(database, menu.name);
+                  setMenu(null);
+                }}
+              >
+                清空表...
+              </button>
+            </>
+          )}
+          <button
+            className="danger"
+            onClick={() => {
+              onDropTable(database, menu.name, menu.isView);
+              setMenu(null);
+            }}
+          >
+            {menu.isView ? "删除视图..." : "删除表..."}
           </button>
         </div>
       )}

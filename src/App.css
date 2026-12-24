@@ -2808,3 +2808,130 @@ html[data-theme="light"] .transfer-errors {
   background: #fdecec;
   color: #b42318;
 }
+
+/* Database & table operation modals */
+
+.ops-modal {
+  width: min(540px, calc(100vw - 32px));
+}
+
+.ops-body {
+  min-height: 0;
+  padding: 18px 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ops-form-grid {
+  grid-template-columns: 88px 1fr;
+}
+
+.ops-form-grid select {
+  height: 30px;
+  padding: 0 9px;
+  background: #232427;
+  border: 1px solid #4c4f56;
+  border-radius: 3px;
+  color: #eef0f3;
+  outline: none;
+}
+
+.ops-form-grid select:focus {
+  border-color: #5a9cff;
+}
+
+.ops-radio-group {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ops-radio-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ops-danger-banner {
+  padding: 10px 12px;
+  border: 1px solid var(--error-border);
+  border-radius: 4px;
+  background: var(--error-bg);
+  color: var(--error-text);
+  line-height: 1.5;
+}
+
+.ops-sql-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ops-sql-label {
+  font-size: calc(12px * var(--font-scale));
+  color: var(--muted);
+}
+
+.ops-sql-preview {
+  margin: 0;
+  padding: 10px 12px;
+  background: #1b1c1f;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: calc(12px * var(--font-scale));
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.ops-hint {
+  font-size: calc(12px * var(--font-scale));
+}
+
+.danger-button {
+  min-width: 96px;
+  height: 31px;
+  padding: 0 16px;
+  border-radius: 3px;
+  background: #c93b3b;
+  color: #fff;
+}
+
+.danger-button:not(:disabled):hover {
+  background: #dc4848;
+}
+
+.objects-actions .objects-danger-btn:not(:disabled) {
+  color: #ff8a8a;
+  border-color: rgba(201, 59, 59, 0.45);
+}
+
+.objects-actions .objects-danger-btn:not(:disabled):hover {
+  background: rgba(201, 59, 59, 0.14);
+}
+
+html[data-theme="light"] .ops-form-grid input:not([type="checkbox"]),
+html[data-theme="light"] .ops-form-grid select {
+  background: #ffffff;
+  border-color: #c8ccd4;
+  color: #1f2328;
+}
+
+html[data-theme="light"] .ops-sql-preview {
+  background: #f6f8fa;
+  border-color: #d8dce3;
+  color: #1f2328;
+}
+
+html[data-theme="light"] .objects-actions .objects-danger-btn:not(:disabled) {
+  color: #b42318;
+  border-color: #f1b7b2;
+}
+
+html[data-theme="light"] .objects-actions .objects-danger-btn:not(:disabled):hover {
+  background: #fdecec;
+}
