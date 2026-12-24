@@ -51,12 +51,17 @@ const GridRow = memo(function GridRow({
 
 export default function ResultGrid({ columns, rows, offset = 0 }: Props) {
   const [selected, setSelected] = useState<{ row: number; column: number } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(0);
 
   useEffect(() => {
     setPage(0);
     setSelected(null);
   }, [rows, columns, offset]);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [selected]);
 
   const numericFlags = useMemo(
     () => columns.map((column) => NUMERIC_TYPE.test(column.typeName)),
@@ -132,9 +137,34 @@ export default function ResultGrid({ columns, rows, offset = 0 }: Props) {
         </div>
       )}
       {selected && (
-        <pre className="cell-preview">
-          {selectedCell === null ? "NULL" : String(selectedCell)}
-        </pre>
+        <div className="cell-preview-wrap">
+          <div className="cell-preview-bar">
+            <span>
+              {columns[selected.column]?.name}
+              <span className="column-type">{columns[selected.column]?.typeName}</span>
+            </span>
+            <div className="cell-preview-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  const text = selectedCell === null ? "NULL" : String(selectedCell);
+                  void navigator.clipboard?.writeText(text).then(() => {
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1200);
+                  });
+                }}
+              >
+                {copied ? "已复制" : "复制"}
+              </button>
+              <button type="button" aria-label="关闭预览" onClick={() => setSelected(null)}>
+                ×
+              </button>
+            </div>
+          </div>
+          <pre className="cell-preview">
+            {selectedCell === null ? "NULL" : String(selectedCell)}
+          </pre>
+        </div>
       )}
     </div>
   );

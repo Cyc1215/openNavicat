@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api, toDbError } from "./api";
 import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
@@ -65,6 +65,23 @@ export default function App() {
     action: ObjectAction;
   } | null>(null);
   const [tableMutations, setTableMutations] = useState<Record<string, TableMutation>>({});
+  const [sidebarWidth, setSidebarWidth] = useState<number>(280);
+
+  function startSidebarDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(520, Math.max(200, startWidth + ev.clientX - startX));
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
 
   const treesRef = useRef(trees);
   const profilesRef = useRef(profiles);
@@ -565,6 +582,28 @@ export default function App() {
           )}
         </div>
 
+        <button className="ribbon-button" onClick={handleNewQuery} title={activeSession ? "新建 SQL 查询" : "请先连接数据库"}>
+          <span className="ribbon-glyph query-glyph">ƒ</span>
+          <span className="ribbon-label">新建查询</span>
+        </button>
+
+        <button
+          className="ribbon-button"
+          disabled={!activeSession || !selectedDatabase || !activeProfile}
+          onClick={() => {
+            if (!activeSession || !activeConnectionId || !selectedDatabase) return;
+            void loadTables(activeConnectionId, selectedDatabase, activeSession.sessionId);
+            setRefreshTokens((prev) => ({
+              ...prev,
+              [activeConnectionId]: (prev[activeConnectionId] ?? 0) + 1,
+            }));
+          }}
+          title="刷新当前库的表和数据"
+        >
+          <span className="ribbon-glyph">⟳</span>
+          <span className="ribbon-label">刷新</span>
+        </button>
+
         <div className="connect-menu-wrap" ref={toolsMenuRef}>
           <button
             className={`ribbon-button${toolsMenuOpen ? " active" : ""}`}
@@ -598,6 +637,44 @@ export default function App() {
           )}
         </div>
 
+        <div className="ribbon-divider" />
+
+        {activeSession && activeProfile ? (
+          <div className="active-target">
+            <span className="status-dot" />
+            <span className="target-name" title={activeProfile.name}>{activeProfile.name}</span>
+            <span className="target-detail" title={activeSession.serverVersion}>{activeSession.serverVersion}</span>
+            <span
+              className="target-detail"
+              title={`${activeProfile.user}@${activeProfile.host}:${activeProfile.port}`}
+            >
+              {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
+            </span>
+            <button className="ghost" onClick={() => setShowConnectionInfo(true)}>
+              信息
+            </button>
+            <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
+              断开
+            </button>
+          </div>
+        ) : (
+          <div className="active-target muted">
+            <span className="active-target-hint">支持同时连接多个 MySQL / MariaDB 实例</span>
+          </div>
+        )}
+
+        <button
+          className={`ribbon-button${settingsOpen ? " active" : ""}`}
+          onClick={() => setSettingsOpen(true)}
+          title="外观与字体设置"
+        >
+          <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.65 1 1.26 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
+          </svg>
+          <span className="ribbon-label">设置</span>
+        </button>
+
         <div className="connect-menu-wrap" ref={helpMenuRef}>
           <button
             className={`ribbon-button${helpMenuOpen ? " active" : ""}`}
@@ -613,7 +690,7 @@ export default function App() {
             </span>
           </button>
           {helpMenuOpen && (
-            <div className="dropdown-menu">
+            <div className="dropdown-menu" style={{ left: "auto", right: 0 }}>
               <button
                 onClick={() => {
                   setHelpMenuOpen(false);
@@ -633,65 +710,11 @@ export default function App() {
             </div>
           )}
         </div>
-
-        <button className="ribbon-button" onClick={handleNewQuery} title={activeSession ? "新建 SQL 查询" : "请先连接数据库"}>
-          <span className="ribbon-glyph query-glyph">ƒ</span>
-          <span className="ribbon-label">新建查询</span>
-        </button>
-
-        <button
-          className="ribbon-button"
-          disabled={!activeSession || !selectedDatabase || !activeProfile}
-          onClick={() => {
-            if (!activeSession || !activeConnectionId || !selectedDatabase) return;
-            void loadTables(activeConnectionId, selectedDatabase, activeSession.sessionId);
-            setRefreshTokens((prev) => ({
-              ...prev,
-              [activeConnectionId]: (prev[activeConnectionId] ?? 0) + 1,
-            }));
-          }}
-          title="刷新当前库的表和数据"
-        >
-          <span className="ribbon-glyph">⟳</span>
-          <span className="ribbon-label">刷新</span>
-        </button>
-
-        <div className="ribbon-divider" />
-
-        {activeSession && activeProfile ? (
-          <div className="active-target">
-            <span className="status-dot" />
-            <span className="target-name">{activeProfile.name}</span>
-            <span className="target-detail">{activeSession.serverVersion}</span>
-            <span className="target-detail">
-              {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
-            </span>
-            <button className="ghost" onClick={() => setShowConnectionInfo(true)}>
-              信息
-            </button>
-            <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
-              断开
-            </button>
-          </div>
-        ) : (
-          <div className="active-target muted">支持同时连接多个 MySQL / MariaDB 实例</div>
-        )}
-
-        <button
-          className={`ribbon-button${settingsOpen ? " active" : ""}`}
-          onClick={() => setSettingsOpen(true)}
-          title="外观与字体设置"
-        >
-          <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3.2" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.65 1 1.26 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
-          </svg>
-          <span className="ribbon-label">设置</span>
-        </button>
       </header>
 
       <div className="main">
         <Sidebar
+          width={sidebarWidth}
           profiles={profiles}
           trees={trees}
           activeTable={activeTable}
@@ -757,6 +780,14 @@ export default function App() {
           onDropTable={(profileId, database, table, isView) =>
             openTableAction(profileId, { kind: "dropTable", database, table, isView })
           }
+        />
+        <div
+          className="sidebar-splitter"
+          role="separator"
+          aria-orientation="vertical"
+          title="拖拽调整侧边栏宽度（双击恢复默认）"
+          onPointerDown={startSidebarDrag}
+          onDoubleClick={() => setSidebarWidth(280)}
         />
 
         {activeSession && activeProfile && !showConnectionInfo ? (

@@ -513,6 +513,15 @@ export default function SessionWorkspace({
             </svg>
           </button>
         )}
+        <button
+          type="button"
+          className="tab-add-btn"
+          title="新建 SQL 查询"
+          aria-label="新建 SQL 查询"
+          onClick={addEmptySqlTab}
+        >
+          +
+        </button>
       </div>
 
       {!activeTab && !objectsActive && (
@@ -824,12 +833,26 @@ function SqlTabPane({
           sqlLoad.status !== "done" ||
           sqlLoad.data.columns.length === 0) ? (
         <BatchSummaryTable rows={batchRows} />
+      ) : sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 ? (
+        <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
       ) : (
-        sqlLoad.status === "done" &&
-        sqlLoad.data.columns.length > 0 && (
-          <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
-        )
+        <div className="empty-state" style={{ flex: 1 }}>
+          {sqlLoad.status === "loading" ? "正在执行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 执行"}
+        </div>
       )}
+      <div className="data-bottom-bar">
+        <div className="status-line">
+          {sqlLoad.status === "loading"
+            ? "执行中…"
+            : sqlLoad.status === "error"
+              ? "执行失败"
+              : sqlLoad.status === "done"
+                ? batchRows.length > 1
+                  ? `已执行 ${batchRows.length} 条语句 · ${describeResult(sqlLoad.data)}`
+                  : describeResult(sqlLoad.data)
+                : "就绪"}
+        </div>
+      </div>
     </section>
   );
 }
@@ -1417,7 +1440,9 @@ function ObjectsPane({
           onChange={(e) => setKeyword(e.target.value)}
         />
       </div>
-      <Status load={load} describe={(tables) => `${tables.length} 个对象`} />
+      {(load.status === "loading" || load.status === "error") && (
+        <Status load={load} describe={(tables: TableInfo[]) => `${tables.length} 个对象`} />
+      )}
       {load.status === "done" && (
         <div className="grid-scroll">
           <table className="grid objects-table">
@@ -1491,8 +1516,10 @@ function ObjectsPane({
         </div>
       )}
       {load.status === "done" && (
-        <div className="status-line">
-          共 {filtered.length} 个{kw ? `（全部 ${all.length} 个）` : ""} · 双击打开表
+        <div className="data-bottom-bar">
+          <div className="status-line">
+            共 {filtered.length} 个{kw ? `（全部 ${all.length} 个）` : ""} · 双击打开表
+          </div>
         </div>
       )}
       {menu && (
