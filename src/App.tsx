@@ -3,7 +3,7 @@ import { api, toDbError } from "./api";
 import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
 import ConnectionForm from "./components/ConnectionForm";
 import ConnectionInfo from "./components/ConnectionInfo";
-import SettingsModal from "./components/SettingsModal";
+import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
 import SqlTransferModal from "./components/SqlTransferModal";
 import DatabaseModal from "./components/DatabaseModal";
 import ObjectActionModal, { type ObjectAction } from "./components/ObjectActionModal";
@@ -46,6 +46,7 @@ export default function App() {
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [sqlTransfer, setSqlTransfer] = useState<{
     mode: "export" | "import";
     profileId: string;
@@ -641,8 +642,11 @@ export default function App() {
 
         <button
           className={`ribbon-button${settingsOpen ? " active" : ""}`}
-          onClick={() => setSettingsOpen(true)}
-          title="外观与字体设置"
+          onClick={() => {
+            setSettingsTab("general");
+            setSettingsOpen(true);
+          }}
+          title="外观、字体与 AI 设置"
         >
           <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3.2" />
@@ -803,6 +807,11 @@ export default function App() {
             viewRequest={viewRequests[activeProfile.id] ?? null}
             tableMutation={tableMutations[activeProfile.id] ?? null}
             refreshToken={refreshTokens[activeProfile.id] ?? 0}
+            aiSettings={settings.ai}
+            onOpenAiSettings={() => {
+              setSettingsTab("ai");
+              setSettingsOpen(true);
+            }}
             onSwitchConnection={(id) => {
               setActiveConnectionId(id);
               setShowConnectionInfo(false);
@@ -925,7 +934,12 @@ export default function App() {
       )}
 
       {settingsOpen && (
-        <SettingsModal settings={settings} onChange={setSettings} onClose={() => setSettingsOpen(false)} />
+        <SettingsModal
+          settings={settings}
+          initialTab={settingsTab}
+          onChange={setSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
 
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}

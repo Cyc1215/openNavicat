@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod db;
 pub mod error;
 pub mod updater;
@@ -412,7 +413,10 @@ pub fn run() {
             duplicate_table,
             show_main_window,
             updater::check_update,
-            updater::install_update
+            updater::install_update,
+            ai::ai_chat_stream,
+            ai::ai_cancel,
+            ai::ai_test_connection
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

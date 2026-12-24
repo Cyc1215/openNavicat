@@ -1,12 +1,35 @@
+import type { AiSettings } from "./types";
+
 export type Theme = "dark" | "light";
 export type FontSizePreset = "small" | "normal" | "large" | "xlarge";
 
 export interface AppSettings {
   theme: Theme;
   fontSize: FontSizePreset;
+  ai: AiSettings;
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { theme: "dark", fontSize: "normal" };
+export const DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com";
+
+export const DEEPSEEK_MODELS: { value: string; label: string; hint: string }[] = [
+  { value: "deepseek-flash", label: "deepseek-flash", hint: "响应快、日常分析" },
+  { value: "deepseek-v4-pro", label: "deepseek-v4-pro", hint: "更强推理与复杂分析" },
+];
+
+export const DEFAULT_AI_SETTINGS: AiSettings = {
+  enabled: false,
+  baseUrl: DEEPSEEK_DEFAULT_BASE_URL,
+  apiKey: "",
+  model: "deepseek-flash",
+  maxSampleRows: 20,
+  allowSendRows: true,
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: "dark",
+  fontSize: "normal",
+  ai: DEFAULT_AI_SETTINGS,
+};
 
 export const FONT_SIZE_OPTIONS: { value: FontSizePreset; label: string; scale: number; hint: string }[] = [
   { value: "small", label: "小", scale: 0.92, hint: "约 12px" },
@@ -16,6 +39,25 @@ export const FONT_SIZE_OPTIONS: { value: FontSizePreset; label: string; scale: n
 ];
 
 const STORAGE_KEY = "opennavicat.settings.v1";
+
+function normalizeAiSettings(raw: Partial<AiSettings> | undefined): AiSettings {
+  const maxRows = Number(raw?.maxSampleRows);
+  return {
+    enabled: typeof raw?.enabled === "boolean" ? raw.enabled : DEFAULT_AI_SETTINGS.enabled,
+    baseUrl:
+      typeof raw?.baseUrl === "string" && raw.baseUrl.trim()
+        ? raw.baseUrl.trim()
+        : DEFAULT_AI_SETTINGS.baseUrl,
+    apiKey: typeof raw?.apiKey === "string" ? raw.apiKey : "",
+    model:
+      typeof raw?.model === "string" && raw.model.trim()
+        ? raw.model.trim()
+        : DEFAULT_AI_SETTINGS.model,
+    maxSampleRows:
+      Number.isFinite(maxRows) && maxRows >= 0 ? Math.min(100, Math.floor(maxRows)) : 20,
+    allowSendRows: typeof raw?.allowSendRows === "boolean" ? raw.allowSendRows : true,
+  };
+}
 
 export function loadSettings(): AppSettings {
   try {
@@ -27,6 +69,7 @@ export function loadSettings(): AppSettings {
       fontSize: FONT_SIZE_OPTIONS.some((opt) => opt.value === parsed.fontSize)
         ? (parsed.fontSize as FontSizePreset)
         : "normal",
+      ai: normalizeAiSettings(parsed.ai),
     };
   } catch {
     return DEFAULT_SETTINGS;

@@ -162,10 +162,37 @@ pub struct AppState {
     transfer_cancels: std::sync::Mutex<
         HashMap<String, std::sync::Arc<std::sync::atomic::AtomicBool>>,
     >,
+    ai_cancels: std::sync::Mutex<
+        HashMap<String, tokio::sync::watch::Sender<bool>>,
+    >,
     pub pending_update: tokio::sync::Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 impl AppState {
+    pub fn register_ai_cancel(
+        &self,
+        request_id: &str,
+        tx: tokio::sync::watch::Sender<bool>,
+    ) {
+        if let Ok(mut map) = self.ai_cancels.lock() {
+            map.insert(request_id.to_string(), tx);
+        }
+    }
+
+    pub fn cancel_ai(&self, request_id: &str) {
+        if let Ok(map) = self.ai_cancels.lock() {
+            if let Some(tx) = map.get(request_id) {
+                let _ = tx.send(true);
+            }
+        }
+    }
+
+    pub fn remove_ai_cancel(&self, request_id: &str) {
+        if let Ok(mut map) = self.ai_cancels.lock() {
+            map.remove(request_id);
+        }
+    }
+
     pub async fn pool(&self, session_id: &str) -> Result<MySqlPool, DbError> {
         self.sessions
             .read()

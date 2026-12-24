@@ -190,3 +190,34 @@ export interface DatabaseMeta {
   charset: string | null;
   collation: string | null;
 }
+
+export interface AiConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature?: number | null;
+}
+
+export interface AiSettings extends AiConfig {
+  enabled: boolean;
+  maxSampleRows: number;
+  allowSendRows: boolean;
+}
+
+export interface AiMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export type AiStreamEvent =
+  | { kind: "reasoning"; text: string }
+  | { kind: "delta"; text: string }
+  | { kind: "done" }
+  | { kind: "error"; message: string };
+
+export interface SqlBatchRow {
+  sql: string;
+  info: string;
+  elapsedMs: number;
+  failed: boolean;
+}

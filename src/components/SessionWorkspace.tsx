@@ -6,7 +6,13 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { api, toDbError } from "../api";
+import {
+  buildResultPrompt,
+  buildSqlOptimizePrompt,
+  buildSummaryPrompt,
+} from "../ai/summarize";
 import type {
+  AiSettings,
   ColumnInfo,
   DbError,
   FilterCondition,
@@ -14,9 +20,11 @@ import type {
   IndexInfo,
   QueryResult,
   SessionInfo,
+  SqlBatchRow,
   TableInfo,
   TablePage,
 } from "../types";
+import AiDrawer, { type AiAnalysisTrigger } from "./AiDrawer";
 import ColumnsTable from "./ColumnsTable";
 import IndexTable from "./IndexTable";
 import ResultGrid from "./ResultGrid";
@@ -126,6 +134,8 @@ interface Props {
   viewRequest: ViewRequest | null;
   tableMutation: TableMutation | null;
   refreshToken: number;
+  aiSettings: AiSettings;
+  onOpenAiSettings: () => void;
   onSelectedDatabaseChange: (database: string) => void;
   onSwitchConnection: (profileId: string) => void;
   onActiveTableChange: (profileId: string, table: { database: string; table: string } | null) => void;
@@ -146,6 +156,8 @@ export default function SessionWorkspace({
   viewRequest,
   tableMutation,
   refreshToken,
+  aiSettings,
+  onOpenAiSettings,
   onSelectedDatabaseChange,
   onSwitchConnection,
   onActiveTableChange,
@@ -571,6 +583,8 @@ export default function SessionWorkspace({
                 connectionId={profileId}
                 onConnectionChange={onSwitchConnection}
                 schema={columnSchema}
+                aiSettings={aiSettings}
+                onOpenAiSettings={onOpenAiSettings}
               />
             ) : (
               <TableTabPane
@@ -647,6 +661,8 @@ function SqlTabPane({
   connectionId,
   onConnectionChange,
   schema,
+  aiSettings,
+  onOpenAiSettings,
 }: {
   sessionId: string;
   initialSql: string;
@@ -657,11 +673,16 @@ function SqlTabPane({
   connectionId: string;
   onConnectionChange: (id: string) => void;
   schema: Record<string, string[]>;
+  aiSettings: AiSettings;
+  onOpenAiSettings: () => void;
 }) {
   const [sql, setSql] = useState(initialSql);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
   const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
   const [resultTab, setResultTab] = useState<"summary" | "grid">("summary");
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiTrigger, setAiTrigger] = useState<AiAnalysisTrigger | null>(null);
+  const aiNonceRef = useRef(1);
   const dataRequest = useRef(0);
   const runningRef = useRef(false);
   const paneRef = useRef<HTMLElement>(null);
@@ -773,86 +794,180 @@ function SqlTabPane({
     }
   }
 
+  const hasResult = sqlLoad.status === "done" && sqlLoad.data.columns.length > 0;
+  const hasSummary = batchRows.length > 0;
+  const hasError = sqlLoad.status === "error" || batchRows.some((r) => r.failed);
+  const lastExecutedSql =
+    batchRows.length > 0 ? batchRows[batchRows.length - 1].sql : sql;
+
+  useEffect(() => {
+    if (!aiSettings.enabled) {
+      setAiOpen(false);
+      setAiTrigger(null);
+    }
+  }, [aiSettings.enabled]);
+
+  function triggerAi(kind: "summary" | "result" | "optimize" | "error") {
+    let built: { label: string; contextText: string; userPrompt: string } | null = null;
+    if (kind === "summary" && hasSummary) {
+      built = buildSummaryPrompt(
+        database,
+        batchRows,
+        sqlLoad.status === "done" ? sqlLoad.data : null,
+        sqlLoad.status === "error" ? sqlLoad.error : null,
+        schema,
+      );
+    } else if (kind === "result" && hasResult) {
+      built = buildResultPrompt(database, lastExecutedSql, sqlLoad.data, aiSettings, schema);
+    } else if (kind === "error") {
+      const err: DbError | null =
+        sqlLoad.status === "error" ? sqlLoad.error : null;
+      const errSql = batchRows.find((r) => r.failed)?.sql ?? sql;
+      built = buildSqlOptimizePrompt(database, errSql, schema, err);
+    } else if (kind === "optimize" && sql.trim()) {
+      built = buildSqlOptimizePrompt(database, sql, schema, null);
+    } else if (sql.trim()) {
+      built = buildSqlOptimizePrompt(database, sql, schema, null);
+    }
+
+    setAiOpen(true);
+    if (built) {
+      aiNonceRef.current += 1;
+      setAiTrigger({ nonce: aiNonceRef.current, ...built });
+    }
+  }
+
+  function handleSmartAnalyze() {
+    if (hasResult && resultTab === "grid") {
+      triggerAi("result");
+    } else if (hasSummary) {
+      triggerAi("summary");
+    } else if (sql.trim()) {
+      triggerAi(hasError ? "error" : "optimize");
+    } else {
+      setAiOpen((open) => !open);
+    }
+  }
+
   return (
     <section className="pane" ref={paneRef}>
-      <SqlEditor
-        value={sql}
-        running={sqlLoad.status === "loading"}
-        connections={connections}
-        connectionId={connectionId}
-        onConnectionChange={onConnectionChange}
-        databases={databases}
-        database={database}
-        onDatabaseChange={onDatabaseChange}
-        onChange={setSql}
-        onRun={runSql}
-        height={editorHeight}
-        schema={schema}
-      />
-      <div
-        className="editor-splitter"
-        role="separator"
-        aria-orientation="horizontal"
-        title="拖拽调整编辑器高度（双击恢复默认 1/2）"
-        onPointerDown={startEditorDrag}
-        onDoubleClick={() => setCustomHeight(null)}
-      />
-      {batchRows.length > 0 && (
-        <div className="batch-sub-tabs sub-tabs">
-          <button
-            className={
-              resultTab === "summary" || sqlLoad.status !== "done" || sqlLoad.data.columns.length === 0
-                ? "active"
-                : ""
-            }
-            onClick={() => setResultTab("summary")}
-          >
-            摘要
-          </button>
-          {sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 && (
-            <button
-              className={resultTab === "grid" ? "active" : ""}
-              onClick={() => setResultTab("grid")}
-            >
-              结果
-            </button>
+      <div className="sql-pane-layout">
+        <div className="sql-pane-main">
+          <SqlEditor
+            value={sql}
+            running={sqlLoad.status === "loading"}
+            connections={connections}
+            connectionId={connectionId}
+            onConnectionChange={onConnectionChange}
+            databases={databases}
+            database={database}
+            onDatabaseChange={onDatabaseChange}
+            onChange={setSql}
+            onRun={runSql}
+            height={editorHeight}
+            schema={schema}
+          />
+          <div
+            className="editor-splitter"
+            role="separator"
+            aria-orientation="horizontal"
+            title="拖拽调整编辑器高度（双击恢复默认 1/2）"
+            onPointerDown={startEditorDrag}
+            onDoubleClick={() => setCustomHeight(null)}
+          />
+          {batchRows.length > 0 && (
+            <div className="batch-sub-tabs sub-tabs">
+              <button
+                className={
+                  resultTab === "summary" || sqlLoad.status !== "done" || sqlLoad.data.columns.length === 0
+                    ? "active"
+                    : ""
+                }
+                onClick={() => setResultTab("summary")}
+              >
+                摘要
+              </button>
+              {sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 && (
+                <button
+                  className={resultTab === "grid" ? "active" : ""}
+                  onClick={() => setResultTab("grid")}
+                >
+                  结果
+                </button>
+              )}
+              {aiSettings.enabled && (
+                <button
+                  type="button"
+                  className="ai-trigger-btn"
+                  style={{ marginLeft: "auto" }}
+                  onClick={() =>
+                    triggerAi(hasResult && resultTab === "grid" ? "result" : "summary")
+                  }
+                  title="使用 DeepSeek 分析当前摘要或执行结果"
+                >
+                  <span className="ai-spark">✦</span>
+                  {hasResult && resultTab === "grid" ? "AI 分析结果" : "AI 分析摘要"}
+                </button>
+              )}
+            </div>
           )}
+          {batchRows.length > 0 &&
+            (resultTab === "summary" ||
+              sqlLoad.status !== "done" ||
+              sqlLoad.data.columns.length === 0) ? (
+            <BatchSummaryTable rows={batchRows} />
+          ) : sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 ? (
+            <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
+          ) : (
+            <div className="empty-state" style={{ flex: 1 }}>
+              {sqlLoad.status === "loading" ? "正在执行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 执行"}
+            </div>
+          )}
+          <div className="data-bottom-bar">
+            <div className="status-line">
+              {sqlLoad.status === "loading"
+                ? "执行中…"
+                : sqlLoad.status === "error"
+                  ? "执行失败"
+                  : sqlLoad.status === "done"
+                    ? batchRows.length > 1
+                      ? `已执行 ${batchRows.length} 条语句 · ${describeResult(sqlLoad.data)}`
+                      : describeResult(sqlLoad.data)
+                    : "就绪"}
+            </div>
+            {aiSettings.enabled && (
+              <button
+                type="button"
+                className={`ai-trigger-btn${aiOpen ? " active" : ""}`}
+                onClick={handleSmartAnalyze}
+                title="打开 AI 分析面板（DeepSeek）"
+              >
+                <span className="ai-spark">✦</span>
+                AI 助手
+              </button>
+            )}
+          </div>
         </div>
-      )}
-      {batchRows.length > 0 &&
-        (resultTab === "summary" ||
-          sqlLoad.status !== "done" ||
-          sqlLoad.data.columns.length === 0) ? (
-        <BatchSummaryTable rows={batchRows} />
-      ) : sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 ? (
-        <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
-      ) : (
-        <div className="empty-state" style={{ flex: 1 }}>
-          {sqlLoad.status === "loading" ? "正在执行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 执行"}
-        </div>
-      )}
-      <div className="data-bottom-bar">
-        <div className="status-line">
-          {sqlLoad.status === "loading"
-            ? "执行中…"
-            : sqlLoad.status === "error"
-              ? "执行失败"
-              : sqlLoad.status === "done"
-                ? batchRows.length > 1
-                  ? `已执行 ${batchRows.length} 条语句 · ${describeResult(sqlLoad.data)}`
-                  : describeResult(sqlLoad.data)
-                : "就绪"}
-        </div>
+        {aiSettings.enabled && aiOpen && (
+          <AiDrawer
+            aiSettings={aiSettings}
+            trigger={aiTrigger}
+            hasSummary={hasSummary}
+            hasResult={hasResult}
+            hasError={hasError}
+            hasSql={Boolean(sql.trim())}
+            onQuickAction={triggerAi}
+            onApplySql={(nextSql) => setSql(nextSql)}
+            onOpenSettings={onOpenAiSettings}
+            onClose={() => {
+              setAiOpen(false);
+              setAiTrigger(null);
+            }}
+          />
+        )}
       </div>
     </section>
   );
-}
-
-interface SqlBatchRow {
-  sql: string;
-  info: string;
-  elapsedMs: number;
-  failed: boolean;
 }
 
 function formatSqlSeconds(ms: number): string {

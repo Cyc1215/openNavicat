@@ -1,5 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AiConfig,
+  AiMessage,
+  AiStreamEvent,
   CharsetInfo,
   DatabaseMeta,
   FilterCondition,
@@ -183,4 +186,20 @@ export const api = {
     channel.onmessage = onProgress;
     return invoke<void>("install_update", { channel });
   },
+
+  aiChatStream: (
+    config: AiConfig,
+    messages: AiMessage[],
+    requestId: string,
+    onEvent: (event: AiStreamEvent) => void,
+  ) => {
+    const channel = new Channel<AiStreamEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("ai_chat_stream", { config, messages, requestId, channel });
+  },
+
+  aiCancel: (requestId: string) => invoke<void>("ai_cancel", { requestId }),
+
+  aiTestConnection: (config: AiConfig) =>
+    invoke<string>("ai_test_connection", { config }),
 };
