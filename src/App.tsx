@@ -748,6 +748,9 @@ export default function App() {
           onDuplicateTable={(profileId, database, table) =>
             openTableAction(profileId, { kind: "duplicateTable", database, table })
           }
+          onEmptyTable={(profileId, database, table) =>
+            openTableAction(profileId, { kind: "emptyTable", database, table })
+          }
           onTruncateTable={(profileId, database, table) =>
             openTableAction(profileId, { kind: "truncateTable", database, table })
           }
@@ -798,6 +801,9 @@ export default function App() {
             }
             onDuplicateTable={(database, table) =>
               openTableAction(activeProfile.id, { kind: "duplicateTable", database, table })
+            }
+            onEmptyTable={(database, table) =>
+              openTableAction(activeProfile.id, { kind: "emptyTable", database, table })
             }
             onTruncateTable={(database, table) =>
               openTableAction(activeProfile.id, { kind: "truncateTable", database, table })

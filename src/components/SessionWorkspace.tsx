@@ -132,6 +132,7 @@ interface Props {
   onRefreshTables: () => void;
   onRenameTable: (database: string, table: string, isView: boolean) => void;
   onDuplicateTable: (database: string, table: string) => void;
+  onEmptyTable: (database: string, table: string) => void;
   onTruncateTable: (database: string, table: string) => void;
   onDropTable: (database: string, table: string, isView: boolean) => void;
 }
@@ -151,6 +152,7 @@ export default function SessionWorkspace({
   onRefreshTables,
   onRenameTable,
   onDuplicateTable,
+  onEmptyTable,
   onTruncateTable,
   onDropTable,
 }: Props) {
@@ -539,6 +541,7 @@ export default function SessionWorkspace({
           onRefresh={onRefreshTables}
           onRenameTable={onRenameTable}
           onDuplicateTable={onDuplicateTable}
+          onEmptyTable={onEmptyTable}
           onTruncateTable={onTruncateTable}
           onDropTable={onDropTable}
         />
@@ -1293,6 +1296,7 @@ function ObjectsPane({
   onRefresh,
   onRenameTable,
   onDuplicateTable,
+  onEmptyTable,
   onTruncateTable,
   onDropTable,
 }: {
@@ -1303,6 +1307,7 @@ function ObjectsPane({
   onRefresh: () => void;
   onRenameTable: (database: string, table: string, isView: boolean) => void;
   onDuplicateTable: (database: string, table: string) => void;
+  onEmptyTable: (database: string, table: string) => void;
   onTruncateTable: (database: string, table: string) => void;
   onDropTable: (database: string, table: string, isView: boolean) => void;
 }) {
@@ -1383,9 +1388,16 @@ function ObjectsPane({
           <button
             className="objects-danger-btn"
             disabled={!selectedRow || selectedRow.kind === "VIEW"}
-            onClick={() => selectedRow && onTruncateTable(database, selectedRow.name)}
+            onClick={() => selectedRow && onEmptyTable(database, selectedRow.name)}
           >
             清空
+          </button>
+          <button
+            className="objects-danger-btn"
+            disabled={!selectedRow || selectedRow.kind === "VIEW"}
+            onClick={() => selectedRow && onTruncateTable(database, selectedRow.name)}
+          >
+            截断
           </button>
           <button
             className="objects-danger-btn"
@@ -1540,11 +1552,20 @@ function ObjectsPane({
               <button
                 className="danger"
                 onClick={() => {
-                  onTruncateTable(database, menu.name);
+                  onEmptyTable(database, menu.name);
                   setMenu(null);
                 }}
               >
                 清空表...
+              </button>
+              <button
+                className="danger"
+                onClick={() => {
+                  onTruncateTable(database, menu.name);
+                  setMenu(null);
+                }}
+              >
+                截断表...
               </button>
             </>
           )}

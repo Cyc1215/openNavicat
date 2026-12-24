@@ -56,6 +56,7 @@ interface Props {
   onDropDatabase: (profileId: string, database: string) => void;
   onRenameTable: (profileId: string, database: string, table: string, isView: boolean) => void;
   onDuplicateTable: (profileId: string, database: string, table: string) => void;
+  onEmptyTable: (profileId: string, database: string, table: string) => void;
   onTruncateTable: (profileId: string, database: string, table: string) => void;
   onDropTable: (profileId: string, database: string, table: string, isView: boolean) => void;
 }
@@ -145,6 +146,7 @@ export default function Sidebar({
   onDropDatabase,
   onRenameTable,
   onDuplicateTable,
+  onEmptyTable,
   onTruncateTable,
   onDropTable,
 }: Props) {
@@ -718,11 +720,20 @@ export default function Sidebar({
                   <button
                     className="danger"
                     onClick={() => {
-                      onTruncateTable(menu.profile.id, menu.database, menu.table);
+                      onEmptyTable(menu.profile.id, menu.database, menu.table);
                       setMenu(null);
                     }}
                   >
                     清空表...
+                  </button>
+                  <button
+                    className="danger"
+                    onClick={() => {
+                      onTruncateTable(menu.profile.id, menu.database, menu.table);
+                      setMenu(null);
+                    }}
+                  >
+                    截断表...
                   </button>
                 </>
               )}

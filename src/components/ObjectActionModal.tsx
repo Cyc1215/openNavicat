@@ -10,6 +10,7 @@ export type ObjectAction =
   | { kind: "dropDatabase"; database: string }
   | { kind: "renameTable"; database: string; table: string; isView: boolean }
   | { kind: "duplicateTable"; database: string; table: string }
+  | { kind: "emptyTable"; database: string; table: string }
   | { kind: "truncateTable"; database: string; table: string }
   | { kind: "dropTable"; database: string; table: string; isView: boolean };
 
@@ -47,8 +48,10 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
         return action.isView ? `重命名视图 - ${action.table}` : `重命名表 - ${action.table}`;
       case "duplicateTable":
         return `复制表 - ${action.table}`;
-      case "truncateTable":
+      case "emptyTable":
         return `清空表 - ${action.table}`;
+      case "truncateTable":
+        return `截断表 - ${action.table}`;
       case "dropTable":
         return action.isView ? `删除视图 - ${action.table}` : `删除表 - ${action.table}`;
     }
@@ -70,6 +73,8 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
           ? `${createLine}\nINSERT INTO ${db}.${dst} SELECT * FROM ${db}.${src};`
           : createLine;
       }
+      case "emptyTable":
+        return `DELETE FROM ${quoteIdent(action.database)}.${quoteIdent(action.table)};`;
       case "truncateTable":
         return `TRUNCATE TABLE ${quoteIdent(action.database)}.${quoteIdent(action.table)};`;
       case "dropTable":
@@ -79,6 +84,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
 
   const isDanger =
     action.kind === "dropDatabase" ||
+    action.kind === "emptyTable" ||
     action.kind === "truncateTable" ||
     action.kind === "dropTable";
 
@@ -92,6 +98,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
         const trimmed = newName.trim();
         return trimmed.length > 0 && trimmed !== action.table;
       }
+      case "emptyTable":
       case "truncateTable":
       case "dropTable":
         return true;
@@ -107,8 +114,10 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
         return "重命名";
       case "duplicateTable":
         return "复制";
-      case "truncateTable":
+      case "emptyTable":
         return "确认清空";
+      case "truncateTable":
+        return "确认截断";
       case "dropTable":
         return action.isView ? "确认删除视图" : "确认删除表";
     }
@@ -143,6 +152,10 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
           onDone({ action, newName: trimmed });
           break;
         }
+        case "emptyTable":
+          await api.emptyTable(sessionId, action.database, action.table);
+          onDone({ action });
+          break;
         case "truncateTable":
           await api.truncateTable(sessionId, action.database, action.table);
           onDone({ action });
@@ -201,9 +214,17 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
             </>
           )}
 
+          {action.kind === "emptyTable" && (
+            <div className="ops-danger-banner">
+              将清空表 <strong>{action.database}.{action.table}</strong> 中的全部数据（执行{" "}
+              <code>DELETE FROM</code>），保留自增计数且不会删除表结构，操作不可撤销。
+            </div>
+          )}
+
           {action.kind === "truncateTable" && (
             <div className="ops-danger-banner">
-              将清空表 <strong>{action.database}.{action.table}</strong> 中的全部数据并重置自增计数，无法通过事务回滚。
+              将截断表 <strong>{action.database}.{action.table}</strong>（执行{" "}
+              <code>TRUNCATE TABLE</code>），删除全部数据并重置自增计数，无法通过事务回滚。
             </div>
           )}
 

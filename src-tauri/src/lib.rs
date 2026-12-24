@@ -296,6 +296,17 @@ async fn rename_table(
 }
 
 #[tauri::command]
+async fn empty_table(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+) -> Result<(), DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::empty_table(&pool, &database, &table).await
+}
+
+#[tauri::command]
 async fn truncate_table(
     state: State<'_, AppState>,
     session_id: String,
@@ -395,6 +406,7 @@ pub fn run() {
             alter_database,
             drop_database,
             rename_table,
+            empty_table,
             truncate_table,
             drop_table,
             duplicate_table,

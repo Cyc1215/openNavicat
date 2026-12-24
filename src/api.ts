@@ -158,6 +158,9 @@ export const api = {
   renameTable: (sessionId: string, database: string, table: string, newName: string) =>
     invoke<void>("rename_table", { sessionId, database, table, newName }),
 
+  emptyTable: (sessionId: string, database: string, table: string) =>
+    invoke<void>("empty_table", { sessionId, database, table }),
+
   truncateTable: (sessionId: string, database: string, table: string) =>
     invoke<void>("truncate_table", { sessionId, database, table }),
 

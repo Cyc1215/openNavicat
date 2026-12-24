@@ -1,5 +1,5 @@
-//! Database and table management DDL operations (create/alter/drop database,
-//! rename/truncate/duplicate/drop table).
+//! Database and table management DDL/DML operations (create/alter/drop database,
+//! rename/empty/truncate/duplicate/drop table).
 
 use std::collections::BTreeMap;
 
@@ -116,6 +116,16 @@ pub fn build_rename_table_sql(
         quote_ident(&table),
         quote_ident(&database),
         quote_ident(&new_name)
+    ))
+}
+
+pub fn build_empty_table_sql(database: &str, table: &str) -> Result<String, DbError> {
+    let database = validate_ident_name(database, "数据库名")?;
+    let table = validate_ident_name(table, "表名")?;
+    Ok(format!(
+        "DELETE FROM {}.{}",
+        quote_ident(&database),
+        quote_ident(&table)
     ))
 }
 
@@ -261,6 +271,16 @@ pub async fn rename_table(
     Ok(())
 }
 
+pub async fn empty_table(
+    pool: &MySqlPool,
+    database: &str,
+    table: &str,
+) -> Result<(), DbError> {
+    let sql = build_empty_table_sql(database, table)?;
+    sqlx::query(AssertSqlSafe(sql)).execute(pool).await?;
+    Ok(())
+}
+
 pub async fn truncate_table(
     pool: &MySqlPool,
     database: &str,
@@ -344,6 +364,10 @@ mod tests {
             "RENAME TABLE `db1`.`old_t` TO `db1`.`new_t`"
         );
         assert!(build_rename_table_sql("db1", "same", "same").is_err());
+        assert_eq!(
+            build_empty_table_sql("db1", "logs").unwrap(),
+            "DELETE FROM `db1`.`logs`"
+        );
         assert_eq!(
             build_truncate_table_sql("db1", "logs").unwrap(),
             "TRUNCATE TABLE `db1`.`logs`"
