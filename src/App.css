@@ -5,7 +5,8 @@
   line-height: 1.5;
   color-scheme: dark;
   color: #dfe1e5;
-  background-color: #1e1f22;
+  --bg: #1e1f22;
+  background-color: var(--bg);
 
   --panel: #2b2d30;
   --panel-raised: #35383d;
@@ -38,6 +39,7 @@ body,
 
 body {
   overflow: hidden;
+  background-color: var(--bg);
 }
 
 button,
@@ -1836,7 +1838,8 @@ html[data-theme="light"] .idx-kind.normal {
 html[data-theme="light"] {
   color-scheme: light;
   color: #24292f;
-  background-color: #f5f6f8;
+  --bg: #f5f6f8;
+  background-color: var(--bg);
   --panel: #ffffff;
   --panel-raised: #e9edf4;
   --border: #d0d5dd;
