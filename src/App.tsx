@@ -639,30 +639,6 @@ export default function App() {
 
         <div className="ribbon-divider" />
 
-        {activeSession && activeProfile ? (
-          <div className="active-target">
-            <span className="status-dot" />
-            <span className="target-name" title={activeProfile.name}>{activeProfile.name}</span>
-            <span className="target-detail" title={activeSession.serverVersion}>{activeSession.serverVersion}</span>
-            <span
-              className="target-detail"
-              title={`${activeProfile.user}@${activeProfile.host}:${activeProfile.port}`}
-            >
-              {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
-            </span>
-            <button className="ghost" onClick={() => setShowConnectionInfo(true)}>
-              信息
-            </button>
-            <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
-              断开
-            </button>
-          </div>
-        ) : (
-          <div className="active-target muted">
-            <span className="active-target-hint">支持同时连接多个 MySQL / MariaDB 实例</span>
-          </div>
-        )}
-
         <button
           className={`ribbon-button${settingsOpen ? " active" : ""}`}
           onClick={() => setSettingsOpen(true)}
@@ -690,7 +666,7 @@ export default function App() {
             </span>
           </button>
           {helpMenuOpen && (
-            <div className="dropdown-menu" style={{ left: "auto", right: 0 }}>
+            <div className="dropdown-menu">
               <button
                 onClick={() => {
                   setHelpMenuOpen(false);
@@ -710,6 +686,30 @@ export default function App() {
             </div>
           )}
         </div>
+
+        {activeSession && activeProfile ? (
+          <div className="active-target">
+            <span className="status-dot" />
+            <span className="target-name" title={activeProfile.name}>{activeProfile.name}</span>
+            <span className="target-detail" title={activeSession.serverVersion}>{activeSession.serverVersion}</span>
+            <span
+              className="target-detail"
+              title={`${activeProfile.user}@${activeProfile.host}:${activeProfile.port}`}
+            >
+              {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
+            </span>
+            <button className="ghost" onClick={() => setShowConnectionInfo(true)}>
+              信息
+            </button>
+            <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
+              断开
+            </button>
+          </div>
+        ) : (
+          <div className="active-target muted">
+            <span className="active-target-hint">支持同时连接多个 MySQL / MariaDB 实例</span>
+          </div>
+        )}
       </header>
 
       <div className="main">

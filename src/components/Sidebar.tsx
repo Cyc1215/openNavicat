@@ -290,30 +290,6 @@ export default function Sidebar({
     <aside className="sidebar" ref={sidebarRef} style={width !== undefined ? { width } : undefined}>
       <div className="sidebar-toolbar">
         <span>连接</span>
-        <div className="sidebar-toolbar-actions">
-          <button
-            type="button"
-            className={`sidebar-icon-btn${filterVisible || filter ? " active" : ""}`}
-            title="过滤连接 / 库 / 表（也可直接在左侧打字）"
-            aria-label="过滤"
-            onClick={() => {
-              if (filterVisible && !filter) {
-                setFilterVisible(false);
-              } else {
-                flushSync(() => setFilterVisible(true));
-                filterInputRef.current?.focus();
-              }
-            }}
-          >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.5" />
-              <path d="M10.5 10.5L14 14" strokeLinecap="round" />
-            </svg>
-          </button>
-          <button className="small-action" onClick={onNewConnection} title="新建 MySQL 连接">
-            + 新建
-          </button>
-        </div>
       </div>
 
       <div className="connection-tree">

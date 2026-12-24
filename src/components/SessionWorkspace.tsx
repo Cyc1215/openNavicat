@@ -513,15 +513,6 @@ export default function SessionWorkspace({
             </svg>
           </button>
         )}
-        <button
-          type="button"
-          className="tab-add-btn"
-          title="新建 SQL 查询"
-          aria-label="新建 SQL 查询"
-          onClick={addEmptySqlTab}
-        >
-          +
-        </button>
       </div>
 
       {!activeTab && !objectsActive && (
