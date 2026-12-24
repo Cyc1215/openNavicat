@@ -1,0 +1,546 @@
+/* Workspace tabs, toolbars, filters, SQL editor, objects toolbar, and CodeMirror tooltips */
+
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tab-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 36px;
+  flex: none;
+  padding: 0 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs-scroll {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  height: auto;
+  padding: 0 10px;
+  border-radius: 4px 4px 0 0;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.tabs-scroll .tab {
+  flex: 0 1 auto;
+  min-width: 96px;
+  max-width: 220px;
+  gap: 6px;
+  padding: 0 8px;
+  overflow: hidden;
+}
+
+.tabs-scroll .tab .tab-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tabs-scroll .tab .objects-tab-icon,
+.tabs-scroll .tab .tab-query-icon,
+.tabs-scroll .tab .tab-close {
+  flex: none;
+}
+
+.tab:hover {
+  color: var(--text-strong);
+}
+
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow:
+    inset 0 2px 0 var(--accent),
+    inset 0 -1px 0 var(--bg);
+}
+
+.tab-objects {
+  gap: 6px;
+}
+
+.objects-tab-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: var(--info-bg);
+  stroke: var(--info);
+  stroke-width: 1.2;
+}
+
+.tab-query-icon {
+  color: var(--info);
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+
+.tab-scroll-btn {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.tab-scroll-btn:hover {
+  background: var(--panel-raised);
+  color: var(--info);
+}
+
+.tab-add-btn {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: calc(16px * var(--font-scale));
+  line-height: 1;
+}
+
+.tab-add-btn:hover {
+  background: var(--panel-raised);
+  color: var(--info);
+}
+
+.tabs-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--muted);
+}
+
+.tabs-empty p {
+  margin: 0;
+}
+
+.tab-close {
+  color: var(--muted);
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.tab-close:hover {
+  background: var(--panel-raised);
+  color: var(--text-strong);
+}
+
+.pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pane-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+}
+
+.sub-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.sub-tabs button {
+  padding: 4px 12px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.sub-tabs button:hover {
+  color: var(--text-strong);
+}
+
+.sub-tabs button.active {
+  background: var(--subtab-active-bg);
+  color: var(--subtab-active-text);
+}
+
+/* Filter bar */
+
+.filter-toggle {
+  padding: 4px 12px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+
+.filter-toggle:hover,
+.filter-toggle.active {
+  color: var(--text-strong);
+}
+
+.filter-toggle.active {
+  background: var(--panel-raised);
+}
+
+.filter-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-logic-spacer,
+.filter-logic-select {
+  width: 74px;
+  flex: none;
+}
+
+.filter-col-select {
+  width: 180px;
+}
+
+.filter-value-input {
+  width: 220px;
+}
+
+.filter-remove {
+  width: 22px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.filter-remove:hover {
+  background: var(--panel-raised);
+  color: var(--text-strong);
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 80px;
+  font-size: calc(12px * var(--font-scale));
+}
+
+.filter-actions button {
+  padding: 3px 10px;
+  border-radius: 4px;
+  color: var(--muted);
+  background: var(--panel-raised);
+}
+
+.filter-actions button:hover {
+  color: var(--text-strong);
+}
+
+.filter-actions .filter-apply {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.pager button {
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: var(--text);
+}
+
+.pager button:not(:disabled):hover {
+  background: var(--panel-raised);
+}
+
+/* SQL editor */
+
+.editor {
+  flex: none;
+  height: 180px;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.editor-splitter {
+  flex: none;
+  height: 5px;
+  cursor: row-resize;
+  background: var(--border-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.editor-splitter:hover {
+  background: var(--accent);
+}
+
+.sql-codemirror {
+  flex: 1;
+  min-height: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.sql-codemirror .cm-editor {
+  height: 100%;
+  font-size: calc(13px * var(--font-scale));
+}
+
+.sql-codemirror .cm-editor.cm-focused {
+  outline: none;
+}
+
+.sql-codemirror .cm-content,
+.sql-codemirror .cm-gutters {
+  font-family: var(--mono);
+  line-height: 1.6;
+}
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+  padding-bottom: 6px;
+}
+
+.editor-select {
+  height: 27px;
+  max-width: 240px;
+  padding: 0 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: calc(12px * var(--font-scale));
+  outline: none;
+}
+
+.editor-select:focus {
+  border-color: var(--accent);
+}
+
+.editor-db-select {
+  min-width: 132px;
+}
+
+.editor-format {
+  height: 27px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  white-space: nowrap;
+}
+
+.editor-format:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.editor-format-error {
+  color: var(--error-text);
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-run {
+  flex: none;
+  min-width: 84px;
+  white-space: nowrap;
+}
+
+.hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+}
+
+/* Objects pane toolbar */
+
+.objects-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.objects-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.objects-actions button {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  white-space: nowrap;
+}
+
+.objects-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.objects-actions .objects-danger-btn:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger-outline);
+}
+
+.objects-actions .objects-danger-btn:not(:disabled):hover {
+  background: var(--danger-bg);
+}
+
+.objects-db-label {
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+}
+
+.objects-filter {
+  flex: 0 1 220px;
+  min-width: 150px;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text);
+}
+
+.objects-filter:focus {
+  border-color: var(--accent);
+}
+
+/* CodeMirror autocomplete tooltip */
+
+html body .cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--panel);
+  border: 1px solid var(--tooltip-border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-tooltip);
+  padding: 4px;
+  overflow: hidden;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: var(--mono);
+  min-width: 220px;
+  max-width: 380px;
+  max-height: 250px;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  display: flex;
+  align-items: center;
+  padding: 4px 10px;
+  margin: 1px 0;
+  line-height: 18px;
+  font-size: calc(12.5px * var(--font-scale));
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text);
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--accent) !important;
+  color: var(--on-accent) !important;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete .cm-completionIcon {
+  display: none !important;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+html body .cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail {
+  margin-left: 12px;
+  font-size: calc(11.5px * var(--font-scale));
+  opacity: 0.6;
+  font-style: normal;
+}
+
+html body .cm-tooltip.cm-completionInfo {
+  background: var(--panel);
+  border: 1px solid var(--tooltip-border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: calc(12px * var(--font-scale));
+  padding: 6px 10px;
+}
