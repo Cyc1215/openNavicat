@@ -2737,6 +2737,7 @@ dependencies = [
  "futures",
  "reqwest",
  "rfd",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",
