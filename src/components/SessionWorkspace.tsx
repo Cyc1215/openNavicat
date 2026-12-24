@@ -679,7 +679,8 @@ function SqlTabPane({
   const [sql, setSql] = useState(initialSql);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
   const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
-  const [resultTab, setResultTab] = useState<"summary" | "grid">("summary");
+  const [resultSets, setResultSets] = useState<{ sql: string; result: QueryResult }[]>([]);
+  const [resultTab, setResultTab] = useState<"summary" | number>("summary");
   const [aiOpen, setAiOpen] = useState(false);
   const [aiTrigger, setAiTrigger] = useState<AiAnalysisTrigger | null>(null);
   const aiNonceRef = useRef(1);
@@ -717,21 +718,23 @@ function SqlTabPane({
     window.addEventListener("pointerup", onUp);
   }
 
-  async function runSql() {
+  async function runSql(sqlOverride?: string) {
     if (runningRef.current) return;
-    const statements = splitSqlStatements(sql);
+    const targetSql = sqlOverride ?? sql;
+    const statements = splitSqlStatements(targetSql);
     if (statements.length === 0) return;
 
     const total = statements.length;
     const request = ++dataRequest.current;
     runningRef.current = true;
     setBatchRows([]);
+    setResultSets([]);
     setResultTab("summary");
     setSqlLoad({ status: "loading" });
 
     const collected: SqlBatchRow[] = [];
+    const collectedResults: { sql: string; result: QueryResult }[] = [];
     let totalAffected = 0;
-    let lastRowsResult: QueryResult | null = null;
 
     try {
       for (let index = 0; index < total; index++) {
@@ -739,7 +742,9 @@ function SqlTabPane({
         try {
           const result = await api.runSql(sessionId, statements[index], database || null);
           if (request !== dataRequest.current) return;
-          if (result.columns.length > 0) lastRowsResult = result;
+          if (result.columns.length > 0) {
+            collectedResults.push({ sql: statements[index], result });
+          }
           if (result.rowsAffected !== null) totalAffected += result.rowsAffected;
           collected.push({
             sql: statements[index],
@@ -760,6 +765,7 @@ function SqlTabPane({
             failed: true,
           });
           setBatchRows([...collected]);
+          setResultSets([...collectedResults]);
           setResultTab("summary");
           const prefix =
             total > 1
@@ -772,10 +778,14 @@ function SqlTabPane({
           return;
         }
         setBatchRows([...collected]);
+        if (collectedResults.length > 0) {
+          setResultSets([...collectedResults]);
+        }
       }
 
       if (request !== dataRequest.current) return;
-      if (lastRowsResult && total === 1) setResultTab("grid");
+      if (collectedResults.length > 0) setResultTab(0);
+      const lastRowsResult = collectedResults[collectedResults.length - 1]?.result ?? null;
       setSqlLoad({
         status: "done",
         data: lastRowsResult ?? {
@@ -794,11 +804,12 @@ function SqlTabPane({
     }
   }
 
-  const hasResult = sqlLoad.status === "done" && sqlLoad.data.columns.length > 0;
+  const activeResultSet =
+    typeof resultTab === "number" ? (resultSets[resultTab] ?? null) : null;
+  const targetResultSet = activeResultSet ?? resultSets[resultSets.length - 1] ?? null;
+  const hasResult = resultSets.length > 0;
   const hasSummary = batchRows.length > 0;
   const hasError = sqlLoad.status === "error" || batchRows.some((r) => r.failed);
-  const lastExecutedSql =
-    batchRows.length > 0 ? batchRows[batchRows.length - 1].sql : sql;
 
   useEffect(() => {
     if (!aiSettings.enabled) {
@@ -813,12 +824,18 @@ function SqlTabPane({
       built = buildSummaryPrompt(
         database,
         batchRows,
-        sqlLoad.status === "done" ? sqlLoad.data : null,
+        targetResultSet?.result ?? null,
         sqlLoad.status === "error" ? sqlLoad.error : null,
         schema,
       );
-    } else if (kind === "result" && hasResult) {
-      built = buildResultPrompt(database, lastExecutedSql, sqlLoad.data, aiSettings, schema);
+    } else if (kind === "result" && targetResultSet) {
+      built = buildResultPrompt(
+        database,
+        targetResultSet.sql,
+        targetResultSet.result,
+        aiSettings,
+        schema,
+      );
     } else if (kind === "error") {
       const err: DbError | null =
         sqlLoad.status === "error" ? sqlLoad.error : null;
@@ -838,7 +855,7 @@ function SqlTabPane({
   }
 
   function handleSmartAnalyze() {
-    if (hasResult && resultTab === "grid") {
+    if (activeResultSet) {
       triggerAi("result");
     } else if (hasSummary) {
       triggerAi("summary");
@@ -877,63 +894,65 @@ function SqlTabPane({
           />
           {batchRows.length > 0 && (
             <div className="batch-sub-tabs sub-tabs">
-              <button
-                className={
-                  resultTab === "summary" || sqlLoad.status !== "done" || sqlLoad.data.columns.length === 0
-                    ? "active"
-                    : ""
-                }
-                onClick={() => setResultTab("summary")}
-              >
-                摘要
-              </button>
-              {sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 && (
+              <div className="batch-sub-tabs-list">
                 <button
-                  className={resultTab === "grid" ? "active" : ""}
-                  onClick={() => setResultTab("grid")}
+                  className={resultTab === "summary" || !activeResultSet ? "active" : ""}
+                  onClick={() => setResultTab("summary")}
                 >
-                  结果
+                  摘要
                 </button>
-              )}
+                {resultSets.map((item, idx) => (
+                  <button
+                    key={idx}
+                    className={resultTab === idx ? "active" : ""}
+                    title={item.sql}
+                    onClick={() => setResultTab(idx)}
+                  >
+                    {resultSets.length > 1 ? `结果 ${idx + 1}` : "结果"}
+                  </button>
+                ))}
+              </div>
               {aiSettings.enabled && (
                 <button
                   type="button"
                   className="ai-trigger-btn"
                   style={{ marginLeft: "auto" }}
-                  onClick={() =>
-                    triggerAi(hasResult && resultTab === "grid" ? "result" : "summary")
-                  }
+                  onClick={() => triggerAi(activeResultSet ? "result" : "summary")}
                   title="使用 DeepSeek 分析当前摘要或执行结果"
                 >
                   <span className="ai-spark">✦</span>
-                  {hasResult && resultTab === "grid" ? "AI 分析结果" : "AI 分析摘要"}
+                  {activeResultSet ? "AI 分析结果" : "AI 分析摘要"}
                 </button>
               )}
             </div>
           )}
-          {batchRows.length > 0 &&
-            (resultTab === "summary" ||
-              sqlLoad.status !== "done" ||
-              sqlLoad.data.columns.length === 0) ? (
+          {batchRows.length > 0 && !activeResultSet ? (
             <BatchSummaryTable rows={batchRows} />
-          ) : sqlLoad.status === "done" && sqlLoad.data.columns.length > 0 ? (
-            <ResultGrid columns={sqlLoad.data.columns} rows={sqlLoad.data.rows} />
+          ) : activeResultSet ? (
+            <ResultGrid
+              columns={activeResultSet.result.columns}
+              rows={activeResultSet.result.rows}
+            />
           ) : (
             <div className="empty-state" style={{ flex: 1 }}>
-              {sqlLoad.status === "loading" ? "正在执行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 执行"}
+              {sqlLoad.status === "loading" ? "正在运行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 运行"}
             </div>
           )}
           <div className="data-bottom-bar">
             <div className="status-line">
               {sqlLoad.status === "loading"
-                ? "执行中…"
+                ? "运行中…"
                 : sqlLoad.status === "error"
-                  ? "执行失败"
-                  : sqlLoad.status === "done"
+                  ? "运行失败"
+                  : activeResultSet
                     ? batchRows.length > 1
-                      ? `已执行 ${batchRows.length} 条语句 · ${describeResult(sqlLoad.data)}`
-                      : describeResult(sqlLoad.data)
-                    : "就绪"}
+                      ? `已运行 ${batchRows.length} 条语句 · ${resultSets.length > 1 ? `结果 ${(resultTab as number) + 1}/${resultSets.length} · ` : ""}${describeResult(activeResultSet.result)}`
+                      : describeResult(activeResultSet.result)
+                    : sqlLoad.status === "done"
+                      ? batchRows.length > 1
+                        ? `已运行 ${batchRows.length} 条语句 · ${describeResult(sqlLoad.data)}`
+                        : describeResult(sqlLoad.data)
+                      : "就绪"}
             </div>
             {aiSettings.enabled && (
               <button

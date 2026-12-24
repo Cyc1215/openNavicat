@@ -307,7 +307,29 @@ table.grid.objects-table th.numeric {
 
 .batch-sub-tabs {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 12px 2px;
+  min-width: 0;
+}
+
+.batch-sub-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.batch-sub-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+
+.batch-sub-tabs-list button {
+  flex: none;
+  white-space: nowrap;
 }
 
 table.grid.batch-summary-table {

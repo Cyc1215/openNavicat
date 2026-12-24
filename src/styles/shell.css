@@ -239,7 +239,7 @@
   border-radius: 3px;
 }
 
-.context-menu button:hover {
+.context-menu button:not(:disabled):hover {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -248,7 +248,7 @@
   color: var(--danger);
 }
 
-.context-menu button.danger:hover {
+.context-menu button.danger:not(:disabled):hover {
   background: var(--danger-hover-bg);
   color: var(--on-accent);
 }
