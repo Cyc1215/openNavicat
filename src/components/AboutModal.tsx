@@ -27,7 +27,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
         <div className="modal-body about-body">
           <img className="about-logo" src="/logo.png" alt="" />
           <div className="about-name">openNavicat</div>
-          <div className="about-version">版本 0.1.2</div>
+          <div className="about-version">版本 0.1.3</div>
           <div className="muted about-desc">MySQL / MariaDB 数据库管理工具</div>
         </div>
 
