@@ -414,3 +414,22 @@ table.grid.batch-summary-table tr.batch-row-error:hover td {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.grid-area {
+  position: relative;
+}
+
+.grid-copy-toast {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  z-index: 30;
+  padding: 5px 11px;
+  border-radius: 4px;
+  background: var(--context-menu-bg);
+  border: 1px solid var(--accent);
+  box-shadow: var(--shadow-tooltip);
+  color: var(--text-strong);
+  font-size: calc(12px * var(--font-scale));
+  pointer-events: none;
+}

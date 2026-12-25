@@ -1501,7 +1501,12 @@ function SqlTabPane({
                       minWidth: 0,
                     }}
                   >
-                    <ResultGrid columns={item.result.columns} rows={item.result.rows} />
+                    <ResultGrid
+                      columns={item.result.columns}
+                      rows={item.result.rows}
+                      database={database}
+                      sourceSql={item.sql}
+                    />
                   </div>
                 );
               })}
@@ -1621,6 +1626,7 @@ function TableTabPane({
   const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
   const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
   const [tableComment, setTableComment] = useState<string | null>(null);
+  const [primaryKeys, setPrimaryKeys] = useState<string[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterDrafts, setFilterDrafts] = useState<FilterCondition[]>([]);
@@ -1658,6 +1664,23 @@ function TableTabPane({
   }, [refreshSignal]);
 
   useEffect(() => {
+    let cancelled = false;
+    api
+      .listColumns(sessionId, database, table)
+      .then((cols) => {
+        if (!cancelled) {
+          setPrimaryKeys(cols.filter((col) => col.key === "PRI").map((col) => col.name));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPrimaryKeys([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, database, table, dataVersion]);
+
+  useEffect(() => {
     const request = ++dataRequest.current;
 
     if (tableTab === "data") {
@@ -1690,6 +1713,7 @@ function TableTabPane({
         .then((result) => {
           if (request === dataRequest.current) {
             setStructureLoad({ status: "done", data: result });
+            setPrimaryKeys(result.filter((col) => col.key === "PRI").map((col) => col.name));
           }
         })
         .catch((error: unknown) => {
@@ -1874,6 +1898,10 @@ function TableTabPane({
               columns={dataLoad.data.columns}
               rows={dataLoad.data.rows}
               offset={page * PAGE_SIZE}
+              database={database}
+              table={table}
+              primaryKeys={primaryKeys}
+              onRefresh={() => setDataVersion((version) => version + 1)}
             />
           )}
           {dataLoad.status === "error" && (
