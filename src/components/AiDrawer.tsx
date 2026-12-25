@@ -538,6 +538,7 @@ export default function AiDrawer({
         <div className="ai-drawer-title">
           <span className="ai-spark">✦</span>
           <span>AI 助手</span>
+          <span className="ai-exp-badge">实验性</span>
           <span className="ai-model-badge" title={aiSettings.baseUrl}>
             {aiSettings.model}
           </span>

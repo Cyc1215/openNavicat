@@ -680,6 +680,8 @@ function SqlTabPane({
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
   const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
   const [resultSets, setResultSets] = useState<{ sql: string; result: QueryResult }[]>([]);
+  const [resultRunId, setResultRunId] = useState(0);
+  const [visitedResultTabs, setVisitedResultTabs] = useState<number[]>([]);
   const [resultTab, setResultTab] = useState<"summary" | number>("summary");
   const [aiOpen, setAiOpen] = useState(false);
   const [aiTrigger, setAiTrigger] = useState<AiAnalysisTrigger | null>(null);
@@ -729,6 +731,8 @@ function SqlTabPane({
     runningRef.current = true;
     setBatchRows([]);
     setResultSets([]);
+    setVisitedResultTabs([]);
+    setResultRunId(request);
     setResultTab("summary");
     setSqlLoad({ status: "loading" });
 
@@ -784,7 +788,12 @@ function SqlTabPane({
       }
 
       if (request !== dataRequest.current) return;
-      if (collectedResults.length > 0) setResultTab(0);
+      if (collectedResults.length > 0) {
+        setResultTab(0);
+        setVisitedResultTabs(
+          collectedResults.length <= 5 ? collectedResults.map((_, idx) => idx) : [0],
+        );
+      }
       const lastRowsResult = collectedResults[collectedResults.length - 1]?.result ?? null;
       setSqlLoad({
         status: "done",
@@ -906,7 +915,10 @@ function SqlTabPane({
                     key={idx}
                     className={resultTab === idx ? "active" : ""}
                     title={item.sql}
-                    onClick={() => setResultTab(idx)}
+                    onClick={() => {
+                      setResultTab(idx);
+                      setVisitedResultTabs((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+                    }}
                   >
                     {resultSets.length > 1 ? `结果 ${idx + 1}` : "结果"}
                   </button>
@@ -926,13 +938,38 @@ function SqlTabPane({
               )}
             </div>
           )}
-          {batchRows.length > 0 && !activeResultSet ? (
-            <BatchSummaryTable rows={batchRows} />
-          ) : activeResultSet ? (
-            <ResultGrid
-              columns={activeResultSet.result.columns}
-              rows={activeResultSet.result.rows}
-            />
+          {batchRows.length > 0 ? (
+            <>
+              <div
+                style={{
+                  display: !activeResultSet ? "flex" : "none",
+                  flexDirection: "column",
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                }}
+              >
+                <BatchSummaryTable rows={batchRows} />
+              </div>
+              {resultSets.map((item, idx) => {
+                if (!visitedResultTabs.includes(idx) && resultTab !== idx) return null;
+                const visible = resultTab === idx;
+                return (
+                  <div
+                    key={`${resultRunId}-${idx}`}
+                    style={{
+                      display: visible ? "flex" : "none",
+                      flexDirection: "column",
+                      flex: 1,
+                      minHeight: 0,
+                      minWidth: 0,
+                    }}
+                  >
+                    <ResultGrid columns={item.result.columns} rows={item.result.rows} />
+                  </div>
+                );
+              })}
+            </>
           ) : (
             <div className="empty-state" style={{ flex: 1 }}>
               {sqlLoad.status === "loading" ? "正在运行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 运行"}

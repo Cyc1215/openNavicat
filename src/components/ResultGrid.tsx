@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import type { Cell, ResultColumn } from "../types";
 
 const NUMERIC_TYPE =
@@ -16,14 +16,16 @@ interface Props {
 interface RowProps {
   cells: Cell[];
   numericFlags: boolean[];
+  dataIndex: number;
   displayNumber: number;
   selectedColumn: number | null;
-  onSelect: (column: number) => void;
+  onSelect: (row: number, column: number) => void;
 }
 
 const GridRow = memo(function GridRow({
   cells,
   numericFlags,
+  dataIndex,
   displayNumber,
   selectedColumn,
   onSelect,
@@ -40,7 +42,11 @@ const GridRow = memo(function GridRow({
           .filter(Boolean)
           .join(" ");
         return (
-          <td key={columnIndex} className={className || undefined} onClick={() => onSelect(columnIndex)}>
+          <td
+            key={columnIndex}
+            className={className || undefined}
+            onClick={() => onSelect(dataIndex, columnIndex)}
+          >
             {value === null ? <span className="null">NULL</span> : String(value)}
           </td>
         );
@@ -62,6 +68,10 @@ export default function ResultGrid({ columns, rows, offset = 0 }: Props) {
   useEffect(() => {
     setCopied(false);
   }, [selected]);
+
+  const handleSelectCell = useCallback((row: number, column: number) => {
+    setSelected({ row, column });
+  }, []);
 
   const numericFlags = useMemo(
     () => columns.map((column) => NUMERIC_TYPE.test(column.typeName)),
@@ -101,9 +111,10 @@ export default function ResultGrid({ columns, rows, offset = 0 }: Props) {
                   key={dataIndex}
                   cells={row}
                   numericFlags={numericFlags}
+                  dataIndex={dataIndex}
                   displayNumber={offset + dataIndex + 1}
                   selectedColumn={selected?.row === dataIndex ? selected.column : null}
-                  onSelect={(columnIndex) => setSelected({ row: dataIndex, column: columnIndex })}
+                  onSelect={handleSelectCell}
                 />
               );
             })}

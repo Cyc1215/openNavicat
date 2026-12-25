@@ -80,6 +80,32 @@
   color: var(--text-heading);
 }
 
+.ai-exp-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: calc(10.5px * var(--font-scale));
+  font-weight: 500;
+  line-height: 1.3;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.ai-drawer-title .ai-exp-badge {
+  margin-left: 0;
+}
+
+.ai-setting-heading {
+  display: inline-flex;
+  align-items: center;
+}
+
 .ai-model-badge {
   padding: 1px 6px;
   border-radius: 3px;

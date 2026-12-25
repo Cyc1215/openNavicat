@@ -99,6 +99,7 @@ export default function SettingsModal({
             onClick={() => setTab("ai")}
           >
             AI（DeepSeek）
+            <span className="ai-exp-badge">实验性</span>
           </button>
         </div>
 
@@ -162,7 +163,10 @@ export default function SettingsModal({
             <div className="ai-settings-form">
               <div className="setting-row ai-enable-row">
                 <div className="setting-label">
-                  <strong>AI 功能</strong>
+                  <strong className="ai-setting-heading">
+                    AI 功能
+                    <span className="ai-exp-badge">实验性</span>
+                  </strong>
                   <span className="muted">
                     {ai.enabled ? "已开启，工作区显示 AI 分析入口" : "已关闭，隐藏所有 AI 相关按钮"}
                   </span>
