@@ -14,10 +14,20 @@ function formatMb(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export default function UpdateModal({ onClose }: { onClose: () => void }) {
-  const [source, setSource] = useState<Source>("auto");
-  const [checking, setChecking] = useState(true);
-  const [result, setResult] = useState<UpdateCheckOutcome | null>(null);
+export default function UpdateModal({
+  initialResult = null,
+  onClose,
+}: {
+  initialResult?: UpdateCheckOutcome | null;
+  onClose: () => void;
+}) {
+  const [source, setSource] = useState<Source>(
+    initialResult?.source === "gitee" || initialResult?.source === "github"
+      ? initialResult.source
+      : "auto",
+  );
+  const [checking, setChecking] = useState(!initialResult);
+  const [result, setResult] = useState<UpdateCheckOutcome | null>(initialResult);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<{ downloaded: number; total: number | null } | null>(null);
@@ -43,7 +53,9 @@ export default function UpdateModal({ onClose }: { onClose: () => void }) {
   }, [downloading]);
 
   useEffect(() => {
-    void runCheck("auto");
+    if (!initialResult) {
+      void runCheck("auto");
+    }
     return () => {
       requestRef.current += 1;
     };

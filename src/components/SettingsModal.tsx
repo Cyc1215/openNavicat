@@ -158,6 +158,33 @@ export default function SettingsModal({
                   查询 SELECT * FROM zh_mall LIMIT 100; 123456
                 </span>
               </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <strong>启动时自动检查更新</strong>
+                  <span className="muted">
+                    {settings.autoCheckUpdate
+                      ? "启动后在后台静默检查，仅在发现新版本时提示"
+                      : "已关闭，需通过“帮助 → 检查更新...”手动检查"}
+                  </span>
+                </div>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={settings.autoCheckUpdate ? "active" : ""}
+                    onClick={() => onChange({ ...settings, autoCheckUpdate: true })}
+                  >
+                    开启
+                  </button>
+                  <button
+                    type="button"
+                    className={!settings.autoCheckUpdate ? "active" : ""}
+                    onClick={() => onChange({ ...settings, autoCheckUpdate: false })}
+                  >
+                    关闭
+                  </button>
+                </div>
+              </div>
             </>
           ) : (
             <div className="ai-settings-form">

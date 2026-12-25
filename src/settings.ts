@@ -6,6 +6,7 @@ export type FontSizePreset = "small" | "normal" | "large" | "xlarge";
 export interface AppSettings {
   theme: Theme;
   fontSize: FontSizePreset;
+  autoCheckUpdate: boolean;
   ai: AiSettings;
 }
 
@@ -28,6 +29,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "dark",
   fontSize: "normal",
+  autoCheckUpdate: true,
   ai: DEFAULT_AI_SETTINGS,
 };
 
@@ -69,6 +71,10 @@ export function loadSettings(): AppSettings {
       fontSize: FONT_SIZE_OPTIONS.some((opt) => opt.value === parsed.fontSize)
         ? (parsed.fontSize as FontSizePreset)
         : "normal",
+      autoCheckUpdate:
+        typeof parsed.autoCheckUpdate === "boolean"
+          ? parsed.autoCheckUpdate
+          : DEFAULT_SETTINGS.autoCheckUpdate,
       ai: normalizeAiSettings(parsed.ai),
     };
   } catch {

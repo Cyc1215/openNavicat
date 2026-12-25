@@ -17,7 +17,13 @@ import AboutModal from "./components/AboutModal";
 import UpdateModal from "./components/UpdateModal";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
 import { applySettings, loadSettings, persistSettings, type AppSettings } from "./settings";
-import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "./types";
+import type {
+  ConnectionProfile,
+  DbError,
+  SessionInfo,
+  TableInfo,
+  UpdateCheckOutcome,
+} from "./types";
 import "./App.css";
 
 const SYSTEM_DATABASES = ["information_schema", "mysql", "performance_schema", "sys"];
@@ -44,6 +50,7 @@ export default function App() {
   const [helpMenuOpen, setHelpMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [autoUpdateResult, setAutoUpdateResult] = useState<UpdateCheckOutcome | null>(null);
   const [showConnectionInfo, setShowConnectionInfo] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(loadSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -88,9 +95,37 @@ export default function App() {
   const treesRef = useRef(trees);
   const profilesRef = useRef(profiles);
   const nonceRef = useRef(1);
+  const autoCheckRanRef = useRef(false);
+  const updateOpenRef = useRef(updateOpen);
+  updateOpenRef.current = updateOpen;
   const connectMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const helpMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (autoCheckRanRef.current || !settings.autoCheckUpdate) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled || autoCheckRanRef.current) return;
+      autoCheckRanRef.current = true;
+      api
+        .checkUpdate("auto")
+        .then((outcome) => {
+          if (!cancelled && outcome.available && !updateOpenRef.current) {
+            setAutoUpdateResult(outcome);
+            setUpdateOpen(true);
+          }
+        })
+        .catch(() => {
+          // Silent failure for background startup update checks.
+        });
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     profilesRef.current = profiles;
@@ -730,6 +765,7 @@ export default function App() {
               <button
                 onClick={() => {
                   setHelpMenuOpen(false);
+                  setAutoUpdateResult(null);
                   setUpdateOpen(true);
                 }}
               >
@@ -998,7 +1034,15 @@ export default function App() {
 
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
-      {updateOpen && <UpdateModal onClose={() => setUpdateOpen(false)} />}
+      {updateOpen && (
+        <UpdateModal
+          initialResult={autoUpdateResult}
+          onClose={() => {
+            setUpdateOpen(false);
+            setAutoUpdateResult(null);
+          }}
+        />
+      )}
 
       {sqlTransfer && (
         <SqlTransferModal
