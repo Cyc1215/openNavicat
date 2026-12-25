@@ -35,10 +35,18 @@ import SqlEditor from "./SqlEditor";
 type TableTab = "data" | "structure" | "index";
 
 type TabItem =
-  | { id: number; kind: "sql"; title: string; initialSql: string }
+  | {
+      id: number;
+      kind: "sql";
+      profileId: string;
+      database: string;
+      title: string;
+      initialSql: string;
+    }
   | {
       id: number;
       kind: "table";
+      profileId: string;
       title: string;
       database: string;
       table: string;
@@ -46,15 +54,55 @@ type TabItem =
       tableTabRequest: { tab: TableTab; nonce: number } | null;
     };
 
+export interface ConnectedSessionEntry {
+  profileId: string;
+  name: string;
+  session: SessionInfo;
+  selectedDatabase: string;
+  refreshToken: number;
+}
+
 export type ViewRequest =
-  | { kind: "sql"; nonce: number; sql?: string }
-  | { kind: "objects"; database: string; nonce: number }
-  | { kind: "table"; database: string; table: string; tab?: TableTab; nonce: number };
+  | { kind: "sql"; profileId: string; database?: string; nonce: number; sql?: string }
+  | { kind: "objects"; profileId: string; database: string; nonce: number }
+  | {
+      kind: "table";
+      profileId: string;
+      database: string;
+      table: string;
+      tab?: TableTab;
+      nonce: number;
+    };
 
 export type TableMutation =
-  | { kind: "rename"; database: string; table: string; newName: string; nonce: number }
-  | { kind: "drop"; database: string; table: string; nonce: number }
-  | { kind: "dropDatabase"; database: string; nonce: number };
+  | {
+      kind: "rename";
+      profileId: string;
+      database: string;
+      table: string;
+      newName: string;
+      nonce: number;
+    }
+  | { kind: "drop"; profileId: string; database: string; table: string; nonce: number }
+  | { kind: "dropDatabase"; profileId: string; database: string; nonce: number }
+  | { kind: "disconnect"; profileId: string; nonce: number };
+
+const CONNECTION_COLORS = [
+  "#5a9cff",
+  "#56d68a",
+  "#f5b942",
+  "#c678dd",
+  "#ff7b72",
+  "#4ec9b0",
+];
+
+function connectionColor(profileId: string): string {
+  let hash = 0;
+  for (let i = 0; i < profileId.length; i++) {
+    hash = (hash * 31 + profileId.charCodeAt(i)) | 0;
+  }
+  return CONNECTION_COLORS[Math.abs(hash) % CONNECTION_COLORS.length];
+}
 
 const OBJECTS_TAB_ID = "objects";
 const DRAG_THRESHOLD_PX = 5;
@@ -455,40 +503,38 @@ function Status<T>({ load, describe }: { load: Load<T>; describe: (data: T) => s
 }
 
 interface Props {
-  profileId: string;
-  session: SessionInfo;
-  selectedDatabase: string;
-  databases: string[];
-  connectedProfiles: { id: string; name: string }[];
+  hidden?: boolean;
+  sessions: ConnectedSessionEntry[];
+  activeProfileId: string;
+  activeDatabase: string;
   viewRequest: ViewRequest | null;
   tableMutation: TableMutation | null;
-  refreshToken: number;
   aiSettings: AiSettings;
   onOpenAiSettings: () => void;
-  onSelectedDatabaseChange: (database: string) => void;
-  onSwitchConnection: (profileId: string) => void;
-  onActiveTableChange: (profileId: string, table: { database: string; table: string } | null) => void;
-  onRefreshTables: () => void;
-  onRenameTable: (database: string, table: string, isView: boolean) => void;
-  onDuplicateTable: (database: string, table: string) => void;
-  onEmptyTable: (database: string, table: string) => void;
-  onTruncateTable: (database: string, table: string) => void;
-  onDropTable: (database: string, table: string, isView: boolean) => void;
+  onSelectedDatabaseChange: (profileId: string, database: string) => void;
+  onActiveConnectionChange: (profileId: string) => void;
+  onActiveTableChange: (
+    table: { connectionId: string; database: string; table: string } | null,
+  ) => void;
+  onRefreshTables: (profileId: string, database: string) => void;
+  onRenameTable: (profileId: string, database: string, table: string, isView: boolean) => void;
+  onDuplicateTable: (profileId: string, database: string, table: string) => void;
+  onEmptyTable: (profileId: string, database: string, table: string) => void;
+  onTruncateTable: (profileId: string, database: string, table: string) => void;
+  onDropTable: (profileId: string, database: string, table: string, isView: boolean) => void;
 }
 
 export default function SessionWorkspace({
-  profileId,
-  session,
-  selectedDatabase,
-  databases,
-  connectedProfiles,
+  hidden = false,
+  sessions,
+  activeProfileId,
+  activeDatabase,
   viewRequest,
   tableMutation,
-  refreshToken,
   aiSettings,
   onOpenAiSettings,
   onSelectedDatabaseChange,
-  onSwitchConnection,
+  onActiveConnectionChange,
   onActiveTableChange,
   onRefreshTables,
   onRenameTable,
@@ -498,22 +544,40 @@ export default function SessionWorkspace({
   onDropTable,
 }: Props) {
   const nextIdRef = useRef(2);
+  const sessionMap = new Map(sessions.map((entry) => [entry.profileId, entry]));
+  const connectedProfiles = sessions.map((entry) => ({
+    id: entry.profileId,
+    name: entry.name,
+  }));
+  const objectsEntry = sessionMap.get(activeProfileId) ?? sessions[0] ?? null;
+  const objectsDatabase =
+    objectsEntry?.profileId === activeProfileId
+      ? activeDatabase
+      : (objectsEntry?.selectedDatabase ?? "");
 
-  function makeSqlTab(sqlText: string): TabItem {
+  function makeSqlTab(profileId: string, database: string, sqlText: string): TabItem {
     nextIdRef.current += 1;
     return {
       id: nextIdRef.current,
       kind: "sql",
+      profileId,
+      database,
       title: "查询",
       initialSql: sqlText,
     };
   }
 
-  function makeTableTab(database: string, table: string, subTab?: TableTab): TabItem {
+  function makeTableTab(
+    profileId: string,
+    database: string,
+    table: string,
+    subTab?: TableTab,
+  ): TabItem {
     nextIdRef.current += 1;
     return {
       id: nextIdRef.current,
       kind: "table",
+      profileId,
       title: `${database}.${table}`,
       database,
       table,
@@ -526,11 +590,17 @@ export default function SessionWorkspace({
     tabs: TabItem[];
     activeTabId: number | typeof OBJECTS_TAB_ID | null;
   }>(() => {
+    const initialProfileId = viewRequest?.profileId ?? activeProfileId;
+    const initialDb =
+      viewRequest && "database" in viewRequest && viewRequest.database
+        ? viewRequest.database
+        : (sessionMap.get(initialProfileId)?.selectedDatabase ?? activeDatabase);
     const first: TabItem =
       viewRequest?.kind === "table"
         ? {
             id: 1,
             kind: "table",
+            profileId: initialProfileId,
             title: `${viewRequest.database}.${viewRequest.table}`,
             database: viewRequest.database,
             table: viewRequest.table,
@@ -540,6 +610,8 @@ export default function SessionWorkspace({
         : {
             id: 1,
             kind: "sql",
+            profileId: initialProfileId,
+            database: initialDb,
             title: "查询",
             initialSql: viewRequest?.kind === "sql" ? (viewRequest.sql ?? "") : "",
           };
@@ -551,7 +623,6 @@ export default function SessionWorkspace({
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);
   const lastMutationNonce = useRef(tableMutation?.nonce ?? 0);
-  const refreshSignal = String(refreshToken);
 
   useEffect(() => {
     if (!tableMutation || tableMutation.nonce === lastMutationNonce.current) return;
@@ -563,6 +634,7 @@ export default function SessionWorkspace({
           ...prev,
           tabs: prev.tabs.map((tab) =>
             tab.kind === "table" &&
+            tab.profileId === tableMutation.profileId &&
             tab.database === tableMutation.database &&
             tab.table === tableMutation.table
               ? {
@@ -575,6 +647,8 @@ export default function SessionWorkspace({
         };
       }
       const shouldClose = (tab: TabItem) => {
+        if (tab.profileId !== tableMutation.profileId) return false;
+        if (tableMutation.kind === "disconnect") return true;
         if (tab.kind !== "table") return false;
         if (tableMutation.kind === "dropDatabase") {
           return tab.database === tableMutation.database;
@@ -601,7 +675,9 @@ export default function SessionWorkspace({
     lastRequestNonce.current = viewRequest.nonce;
 
     if (viewRequest.kind === "sql") {
-      const created = makeSqlTab(viewRequest.sql ?? "");
+      const db =
+        viewRequest.database ?? sessionMap.get(viewRequest.profileId)?.selectedDatabase ?? "";
+      const created = makeSqlTab(viewRequest.profileId, db, viewRequest.sql ?? "");
       setTabState((prev) => ({ tabs: [...prev.tabs, created], activeTabId: created.id }));
       return;
     }
@@ -611,11 +687,19 @@ export default function SessionWorkspace({
       return;
     }
 
-    const candidate = makeTableTab(viewRequest.database, viewRequest.table, viewRequest.tab);
+    const candidate = makeTableTab(
+      viewRequest.profileId,
+      viewRequest.database,
+      viewRequest.table,
+      viewRequest.tab,
+    );
     setTabState((prev) => {
       const existing = prev.tabs.find(
         (tab) =>
-          tab.kind === "table" && tab.database === viewRequest.database && tab.table === viewRequest.table,
+          tab.kind === "table" &&
+          tab.profileId === viewRequest.profileId &&
+          tab.database === viewRequest.database &&
+          tab.table === viewRequest.table,
       );
       if (existing && existing.kind === "table") {
         const requestNonce = viewRequest.nonce;
@@ -640,55 +724,67 @@ export default function SessionWorkspace({
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const objectsActive = activeTabId === OBJECTS_TAB_ID;
-  const [columnSchema, setColumnSchema] = useState<Record<string, string[]>>({});
+  const distinctConnections = new Set(tabs.map((tab) => tab.profileId)).size;
+  const showConnectionBadge = distinctConnections > 1;
+  const showConnectionDot = distinctConnections > 1 || sessions.length > 1;
+
+  const lastSyncedTabRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!selectedDatabase) {
-      setColumnSchema({});
-      return;
+    const tabKey = objectsActive
+      ? OBJECTS_TAB_ID
+      : activeTab
+        ? `${activeTab.id}:${activeTab.profileId}:${activeTab.kind === "table" ? `${activeTab.database}.${activeTab.table}` : ""}`
+        : "none";
+    if (lastSyncedTabRef.current === tabKey) return;
+    lastSyncedTabRef.current = tabKey;
+    if (hidden) return;
+    if (!objectsActive && activeTab) {
+      onActiveConnectionChange(activeTab.profileId);
+      onActiveTableChange(
+        activeTab.kind === "table"
+          ? {
+              connectionId: activeTab.profileId,
+              database: activeTab.database,
+              table: activeTab.table,
+            }
+          : null,
+      );
+    } else if (objectsActive) {
+      onActiveTableChange(null);
     }
-    let cancelled = false;
-    api
-      .listDatabaseColumns(session.sessionId, selectedDatabase)
-      .then((rows) => {
-        if (cancelled) return;
-        const map: Record<string, string[]> = {};
-        for (const row of rows) {
-          (map[row.tableName] ??= []).push(row.columnName);
-        }
-        setColumnSchema(map);
-      })
-      .catch(() => {
-        if (!cancelled) setColumnSchema({});
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [session.sessionId, selectedDatabase, refreshSignal]);
-
-  useEffect(() => {
-    onActiveTableChange(
-      profileId,
-      !objectsActive && activeTab?.kind === "table"
-        ? { database: activeTab.database, table: activeTab.table }
-        : null,
-    );
-  }, [activeTab, objectsActive, profileId, onActiveTableChange]);
+  }, [activeTab, objectsActive, hidden, onActiveConnectionChange, onActiveTableChange]);
 
   function addEmptySqlTab() {
-    const created = makeSqlTab("");
+    if (!objectsEntry) return;
+    const created = makeSqlTab(objectsEntry.profileId, objectsDatabase, "");
     setTabState((prev) => ({ tabs: [...prev.tabs, created], activeTabId: created.id }));
   }
 
   function openTableFromObjects(database: string, table: string) {
+    if (!objectsEntry) return;
+    const targetProfileId = objectsEntry.profileId;
     setTabState((prev) => {
       const existing = prev.tabs.find(
-        (tab) => tab.kind === "table" && tab.database === database && tab.table === table,
+        (tab) =>
+          tab.kind === "table" &&
+          tab.profileId === targetProfileId &&
+          tab.database === database &&
+          tab.table === table,
       );
       if (existing) return { ...prev, activeTabId: existing.id };
-      const created = makeTableTab(database, table);
+      const created = makeTableTab(targetProfileId, database, table);
       return { tabs: [...prev.tabs, created], activeTabId: created.id };
     });
+  }
+
+  function updateSqlTabTarget(tabId: number, patch: { profileId?: string; database?: string }) {
+    setTabState((prev) => ({
+      ...prev,
+      tabs: prev.tabs.map((tab) =>
+        tab.id === tabId && tab.kind === "sql" ? { ...tab, ...patch } : tab,
+      ),
+    }));
   }
 
   function closeTab(tabId: number) {
@@ -796,7 +892,7 @@ export default function SessionWorkspace({
   });
 
   return (
-    <main className="content">
+    <main className="content" style={hidden ? { display: "none" } : undefined}>
       <div className="tab-bar">
         <div
           className={`tab tab-objects${objectsActive ? " active" : ""}`}
@@ -825,6 +921,13 @@ export default function SessionWorkspace({
         <div className="tabs-scroll" ref={tabsScrollRef} onScroll={updateTabScrollState}>
           {tabs.map((tab, index) => {
             const dragClass = mainTabReorder.getItemDragClass(tab.id);
+            const connName = sessionMap.get(tab.profileId)?.name ?? "";
+            const connColor = connectionColor(tab.profileId);
+            const tooltipBase =
+              tab.kind === "table"
+                ? `${tab.database}.${tab.table}`
+                : `${tab.database ? `${tab.database} · ` : ""}${tab.title}`;
+            const tooltip = connName ? `${connName} · ${tooltipBase}` : tooltipBase;
             return (
               <div
                 key={tab.id}
@@ -832,7 +935,7 @@ export default function SessionWorkspace({
                 data-reorder-id={tab.id}
                 className={`tab${tab.id === activeTab?.id ? " active" : ""}${dragClass ? ` ${dragClass}` : ""}`}
                 style={mainTabReorder.getItemDragStyle(index)}
-                title={tab.kind === "table" ? `${tab.database}.${tab.table}` : tab.title}
+                title={tooltip}
                 onPointerDown={(event) => mainTabReorder.startDrag(event, tab.id, index)}
                 onClick={() => {
                   if (mainTabReorder.consumeSuppressedClick()) return;
@@ -840,24 +943,34 @@ export default function SessionWorkspace({
                 }}
                 onContextMenu={(e) => openTabMenu(e, tab.id)}
               >
-              {tab.kind === "sql" && <span className="tab-query-icon">ƒ</span>}
-              {tab.kind === "table" && (
-                <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
-                  <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
-                  <path d="M2.5 6h11M6 6v7.5" />
-                </svg>
-              )}
-              <span className="tab-title">{tab.title}</span>
-              <button
-                className="tab-close"
-                aria-label="关闭标签"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  closeTab(tab.id);
-                }}
-              >
-                ×
-              </button>
+                {showConnectionDot && (
+                  <span
+                    className="tab-conn-dot"
+                    style={{ background: connColor }}
+                    aria-hidden="true"
+                  />
+                )}
+                {showConnectionBadge && connName && (
+                  <span className="tab-conn-badge">{connName}</span>
+                )}
+                {tab.kind === "sql" && <span className="tab-query-icon">ƒ</span>}
+                {tab.kind === "table" && (
+                  <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+                    <path d="M2.5 6h11M6 6v7.5" />
+                  </svg>
+                )}
+                <span className="tab-title">{tab.title}</span>
+                <button
+                  className="tab-close"
+                  aria-label="关闭标签"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    closeTab(tab.id);
+                  }}
+                >
+                  ×
+                </button>
               </div>
             );
           })}
@@ -886,30 +999,42 @@ export default function SessionWorkspace({
         </div>
       )}
 
-      <div
-        style={{
-          display: objectsActive ? "flex" : "none",
-          flexDirection: "column",
-          flex: 1,
-          minHeight: 0,
-          minWidth: 0,
-        }}
-      >
-        <ObjectsPane
-          sessionId={session.sessionId}
-          database={selectedDatabase}
-          refreshSignal={refreshSignal}
-          onOpenTable={openTableFromObjects}
-          onRefresh={onRefreshTables}
-          onRenameTable={onRenameTable}
-          onDuplicateTable={onDuplicateTable}
-          onEmptyTable={onEmptyTable}
-          onTruncateTable={onTruncateTable}
-          onDropTable={onDropTable}
-        />
-      </div>
+      {objectsEntry && (
+        <div
+          style={{
+            display: objectsActive ? "flex" : "none",
+            flexDirection: "column",
+            flex: 1,
+            minHeight: 0,
+            minWidth: 0,
+          }}
+        >
+          <ObjectsPane
+            sessionId={objectsEntry.session.sessionId}
+            database={objectsDatabase}
+            refreshSignal={String(objectsEntry.refreshToken)}
+            onOpenTable={openTableFromObjects}
+            onRefresh={() => onRefreshTables(objectsEntry.profileId, objectsDatabase)}
+            onRenameTable={(db, table, isView) =>
+              onRenameTable(objectsEntry.profileId, db, table, isView)
+            }
+            onDuplicateTable={(db, table) =>
+              onDuplicateTable(objectsEntry.profileId, db, table)
+            }
+            onEmptyTable={(db, table) => onEmptyTable(objectsEntry.profileId, db, table)}
+            onTruncateTable={(db, table) =>
+              onTruncateTable(objectsEntry.profileId, db, table)
+            }
+            onDropTable={(db, table, isView) =>
+              onDropTable(objectsEntry.profileId, db, table, isView)
+            }
+          />
+        </div>
+      )}
 
       {tabs.map((tab) => {
+        const entry = sessionMap.get(tab.profileId);
+        if (!entry) return null;
         const visible = !objectsActive && tab.id === activeTab?.id;
         return (
           <div
@@ -924,26 +1049,37 @@ export default function SessionWorkspace({
           >
             {tab.kind === "sql" ? (
               <SqlTabPane
-                sessionId={session.sessionId}
+                sessionId={entry.session.sessionId}
                 initialSql={tab.initialSql}
-                database={selectedDatabase}
-                databases={databases}
-                onDatabaseChange={onSelectedDatabaseChange}
+                database={tab.database}
+                databases={entry.session.databases}
+                refreshSignal={String(entry.refreshToken)}
+                onDatabaseChange={(database) => {
+                  updateSqlTabTarget(tab.id, { database });
+                  onSelectedDatabaseChange(tab.profileId, database);
+                }}
                 connections={connectedProfiles}
-                connectionId={profileId}
-                onConnectionChange={onSwitchConnection}
-                schema={columnSchema}
+                connectionId={tab.profileId}
+                onConnectionChange={(nextProfileId) => {
+                  const target = sessionMap.get(nextProfileId);
+                  if (!target) return;
+                  updateSqlTabTarget(tab.id, {
+                    profileId: nextProfileId,
+                    database: target.selectedDatabase,
+                  });
+                  onActiveConnectionChange(nextProfileId);
+                }}
                 aiSettings={aiSettings}
                 onOpenAiSettings={onOpenAiSettings}
               />
             ) : (
               <TableTabPane
-                sessionId={session.sessionId}
+                sessionId={entry.session.sessionId}
                 database={tab.database}
                 table={tab.table}
                 initialTableTab={tab.initialTableTab}
                 tableTabRequest={tab.tableTabRequest}
-                refreshSignal={refreshSignal}
+                refreshSignal={String(entry.refreshToken)}
               />
             )}
           </div>
@@ -1006,11 +1142,11 @@ function SqlTabPane({
   initialSql,
   database,
   databases,
+  refreshSignal,
   onDatabaseChange,
   connections,
   connectionId,
   onConnectionChange,
-  schema,
   aiSettings,
   onOpenAiSettings,
 }: {
@@ -1018,15 +1154,40 @@ function SqlTabPane({
   initialSql: string;
   database: string;
   databases: string[];
+  refreshSignal: string;
   onDatabaseChange: (database: string) => void;
   connections: { id: string; name: string }[];
   connectionId: string;
   onConnectionChange: (id: string) => void;
-  schema: Record<string, string[]>;
   aiSettings: AiSettings;
   onOpenAiSettings: () => void;
 }) {
+  const [schema, setSchema] = useState<Record<string, string[]>>({});
   const [sql, setSql] = useState(initialSql);
+
+  useEffect(() => {
+    if (!database) {
+      setSchema({});
+      return;
+    }
+    let cancelled = false;
+    api
+      .listDatabaseColumns(sessionId, database)
+      .then((rows) => {
+        if (cancelled) return;
+        const map: Record<string, string[]> = {};
+        for (const row of rows) {
+          (map[row.tableName] ??= []).push(row.columnName);
+        }
+        setSchema(map);
+      })
+      .catch(() => {
+        if (!cancelled) setSchema({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, database, refreshSignal]);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
   const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
   const [resultSets, setResultSets] = useState<ResultSetItem[]>([]);

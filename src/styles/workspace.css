@@ -53,10 +53,32 @@
   position: relative;
   flex: 0 1 auto;
   min-width: 96px;
-  max-width: 220px;
+  max-width: 260px;
   gap: 6px;
   padding: 0 8px;
   overflow: hidden;
+}
+
+.tab-conn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.tab-conn-badge {
+  flex: 0 0 auto;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--subtle-surface);
+  border: 1px solid var(--border-soft);
+  color: var(--text-section);
+  font-size: calc(10.5px * var(--font-scale));
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 /* Drag-and-drop tab reordering */

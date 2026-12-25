@@ -9,6 +9,7 @@ import DatabaseModal from "./components/DatabaseModal";
 import ObjectActionModal, { type ObjectAction } from "./components/ObjectActionModal";
 import SessionWorkspace, {
   templateSql,
+  type ConnectedSessionEntry,
   type TableMutation,
   type ViewRequest,
 } from "./components/SessionWorkspace";
@@ -30,7 +31,7 @@ export default function App() {
   const [trees, setTrees] = useState<Record<string, ConnectionTreeState>>({});
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null);
   const [selectedDatabases, setSelectedDatabases] = useState<Record<string, string>>({});
-  const [viewRequests, setViewRequests] = useState<Record<string, ViewRequest>>({});
+  const [viewRequest, setViewRequest] = useState<ViewRequest | null>(null);
   const [activeTable, setActiveTable] = useState<{
     connectionId: string;
     database: string;
@@ -65,7 +66,7 @@ export default function App() {
     sessionId: string;
     action: ObjectAction;
   } | null>(null);
-  const [tableMutations, setTableMutations] = useState<Record<string, TableMutation>>({});
+  const [tableMutation, setTableMutation] = useState<TableMutation | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState<number>(280);
 
   function startSidebarDrag(event: ReactPointerEvent<HTMLDivElement>) {
@@ -243,10 +244,7 @@ export default function App() {
     );
     if (existing) {
       nonceRef.current += 1;
-      setViewRequests((prev) => ({
-        ...prev,
-        [profile.id]: { kind: "sql", nonce: nonceRef.current },
-      }));
+      setViewRequest({ kind: "sql", profileId: profile.id, nonce: nonceRef.current });
       setActiveTable((prev) => (prev?.connectionId === profile.id ? null : prev));
     }
   }
@@ -283,7 +281,16 @@ export default function App() {
       const session = treesRef.current[profileId]?.session;
       if (!session) return;
       await api.disconnect(session.sessionId).catch(() => undefined);
+      nonceRef.current += 1;
+      setTableMutation({ kind: "disconnect", profileId, nonce: nonceRef.current });
       patchTree(profileId, emptyTreeState());
+      setActiveConnectionId((prev) => {
+        if (prev !== profileId) return prev;
+        const fallback = profilesRef.current.find(
+          (item) => item.id !== profileId && Boolean(treesRef.current[item.id]?.session),
+        );
+        return fallback?.id ?? prev;
+      });
       setActiveTable((prev) => (prev?.connectionId === profileId ? null : prev));
     },
     [patchTree],
@@ -296,6 +303,8 @@ export default function App() {
     const session = treesRef.current[profileId]?.session;
     if (session) void api.disconnect(session.sessionId).catch(() => undefined);
 
+    nonceRef.current += 1;
+    setTableMutation({ kind: "disconnect", profileId, nonce: nonceRef.current });
     setProfiles((prev) => prev.filter((item) => item.id !== profileId));
     updateTrees((prev) => {
       const next = { ...prev };
@@ -307,7 +316,12 @@ export default function App() {
       delete next[profileId];
       return next;
     });
-    if (activeConnectionId === profileId) setActiveConnectionId(null);
+    if (activeConnectionId === profileId) {
+      const fallback = profilesRef.current.find(
+        (item) => item.id !== profileId && Boolean(treesRef.current[item.id]?.session),
+      );
+      setActiveConnectionId(fallback?.id ?? null);
+    }
     setActiveTable((prev) => (prev?.connectionId === profileId ? null : prev));
   }
 
@@ -342,10 +356,7 @@ export default function App() {
     setShowConnectionInfo(false);
     setSelectedDatabases((prev) => ({ ...prev, [profile.id]: database }));
     nonceRef.current += 1;
-    setViewRequests((prev) => ({
-      ...prev,
-      [profile.id]: { kind: "objects", database, nonce: nonceRef.current },
-    }));
+    setViewRequest({ kind: "objects", profileId: profile.id, database, nonce: nonceRef.current });
     setActiveTable(null);
     if (!tree.tablesByDatabase[database]) {
       void loadTables(profile.id, database, tree.session.sessionId);
@@ -361,10 +372,17 @@ export default function App() {
     const session = treesRef.current[profileId]?.session;
     if (!session) return;
     nonceRef.current += 1;
-    const request: ViewRequest = { kind: "table", database, table, tab, nonce: nonceRef.current };
+    const request: ViewRequest = {
+      kind: "table",
+      profileId,
+      database,
+      table,
+      tab,
+      nonce: nonceRef.current,
+    };
     setActiveConnectionId(profileId);
     setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
-    setViewRequests((prev) => ({ ...prev, [profileId]: request }));
+    setViewRequest(request);
     setShowConnectionInfo(false);
     setActiveTable({ connectionId: profileId, database, table });
     patchTree(profileId, (tree) => ({
@@ -378,10 +396,13 @@ export default function App() {
     nonceRef.current += 1;
     setActiveConnectionId(profileId);
     setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
-    setViewRequests((prev) => ({
-      ...prev,
-      [profileId]: { kind: "sql", sql: templateSql(database, table), nonce: nonceRef.current },
-    }));
+    setViewRequest({
+      kind: "sql",
+      profileId,
+      database,
+      sql: templateSql(database, table),
+      nonce: nonceRef.current,
+    });
     setShowConnectionInfo(false);
     setActiveTable({ connectionId: profileId, database, table });
     patchTree(profileId, (tree) => ({
@@ -395,10 +416,7 @@ export default function App() {
     nonceRef.current += 1;
     setActiveConnectionId(profileId);
     setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
-    setViewRequests((prev) => ({
-      ...prev,
-      [profileId]: { kind: "sql", nonce: nonceRef.current },
-    }));
+    setViewRequest({ kind: "sql", profileId, database, nonce: nonceRef.current });
     setShowConnectionInfo(false);
     setActiveTable(null);
     patchTree(profileId, (tree) => ({
@@ -415,7 +433,12 @@ export default function App() {
     nonceRef.current += 1;
     const nonce = nonceRef.current;
     setShowConnectionInfo(false);
-    setViewRequests((prev) => ({ ...prev, [activeConnectionId]: { kind: "sql", nonce } }));
+    setViewRequest({
+      kind: "sql",
+      profileId: activeConnectionId,
+      database: selectedDatabase,
+      nonce,
+    });
     setActiveTable((prev) => (prev?.connectionId === activeConnectionId ? null : prev));
   }
 
@@ -473,14 +496,12 @@ export default function App() {
       const { action, newName } = result;
       if (action.kind === "dropDatabase") {
         nonceRef.current += 1;
-        setTableMutations((prev) => ({
-          ...prev,
-          [profileId]: {
-            kind: "dropDatabase",
-            database: action.database,
-            nonce: nonceRef.current,
-          },
-        }));
+        setTableMutation({
+          kind: "dropDatabase",
+          profileId,
+          database: action.database,
+          nonce: nonceRef.current,
+        });
         setActiveTable((prev) =>
           prev?.connectionId === profileId && prev.database === action.database ? null : prev,
         );
@@ -490,16 +511,14 @@ export default function App() {
 
       if (action.kind === "renameTable" && newName) {
         nonceRef.current += 1;
-        setTableMutations((prev) => ({
-          ...prev,
-          [profileId]: {
-            kind: "rename",
-            database: action.database,
-            table: action.table,
-            newName,
-            nonce: nonceRef.current,
-          },
-        }));
+        setTableMutation({
+          kind: "rename",
+          profileId,
+          database: action.database,
+          table: action.table,
+          newName,
+          nonce: nonceRef.current,
+        });
         setActiveTable((prev) =>
           prev?.connectionId === profileId &&
           prev.database === action.database &&
@@ -509,15 +528,13 @@ export default function App() {
         );
       } else if (action.kind === "dropTable") {
         nonceRef.current += 1;
-        setTableMutations((prev) => ({
-          ...prev,
-          [profileId]: {
-            kind: "drop",
-            database: action.database,
-            table: action.table,
-            nonce: nonceRef.current,
-          },
-        }));
+        setTableMutation({
+          kind: "drop",
+          profileId,
+          database: action.database,
+          table: action.table,
+          nonce: nonceRef.current,
+        });
         setActiveTable((prev) =>
           prev?.connectionId === profileId &&
           prev.database === action.database &&
@@ -536,9 +553,25 @@ export default function App() {
     [loadTables, refreshDatabases],
   );
 
+  const handleActiveConnectionChange = useCallback((profileId: string) => {
+    setActiveConnectionId((prev) => (prev === profileId ? prev : profileId));
+  }, []);
+
   const handleActiveTableChange = useCallback(
-    (profileId: string, table: { database: string; table: string } | null) => {
-      setActiveTable(table ? { connectionId: profileId, ...table } : null);
+    (table: { connectionId: string; database: string; table: string } | null) => {
+      setActiveTable((prev) => {
+        if (prev === null && table === null) return prev;
+        if (
+          prev &&
+          table &&
+          prev.connectionId === table.connectionId &&
+          prev.database === table.database &&
+          prev.table === table.table
+        ) {
+          return prev;
+        }
+        return table;
+      });
     },
     [],
   );
@@ -549,7 +582,25 @@ export default function App() {
   const selectedDatabase = activeConnectionId
     ? selectedDatabases[activeConnectionId] || activeSession?.currentDatabase || pickDefaultDatabase(activeSession?.databases ?? [])
     : "";
-  const connectedCount = Object.values(trees).filter((tree) => tree.session).length;
+  const connectedSessions: ConnectedSessionEntry[] = profiles.flatMap((profile) => {
+    const session = trees[profile.id]?.session;
+    if (!session) return [];
+    return [
+      {
+        profileId: profile.id,
+        name: profile.name,
+        session,
+        selectedDatabase:
+          selectedDatabases[profile.id] ||
+          session.currentDatabase ||
+          pickDefaultDatabase(session.databases),
+        refreshToken: refreshTokens[profile.id] ?? 0,
+      },
+    ];
+  });
+  const connectedCount = connectedSessions.length;
+  const hasAnySession = connectedCount > 0;
+  const showWorkspace = hasAnySession && Boolean(activeSession && activeProfile && !showConnectionInfo);
 
   return (
     <div className="app">
@@ -794,65 +845,63 @@ export default function App() {
           onDoubleClick={() => setSidebarWidth(280)}
         />
 
-        {activeSession && activeProfile && !showConnectionInfo ? (
+        {hasAnySession && (
           <SessionWorkspace
-            key={activeSession.sessionId}
-            profileId={activeProfile.id}
-            session={activeSession}
-            selectedDatabase={selectedDatabase}
-            databases={activeSession.databases}
-            connectedProfiles={profiles
-              .filter((item) => Boolean(trees[item.id]?.session))
-              .map((item) => ({ id: item.id, name: item.name }))}
-            viewRequest={viewRequests[activeProfile.id] ?? null}
-            tableMutation={tableMutations[activeProfile.id] ?? null}
-            refreshToken={refreshTokens[activeProfile.id] ?? 0}
+            hidden={!showWorkspace}
+            sessions={connectedSessions}
+            activeProfileId={activeProfile?.id ?? connectedSessions[0].profileId}
+            activeDatabase={
+              activeSession && activeProfile
+                ? selectedDatabase
+                : connectedSessions[0].selectedDatabase
+            }
+            viewRequest={viewRequest}
+            tableMutation={tableMutation}
             aiSettings={settings.ai}
             onOpenAiSettings={() => {
               setSettingsTab("ai");
               setSettingsOpen(true);
             }}
-            onSwitchConnection={(id) => {
-              setActiveConnectionId(id);
-              setShowConnectionInfo(false);
-              setActiveTable(null);
-            }}
-            onSelectedDatabaseChange={(database) => {
-              setSelectedDatabases((prev) => ({ ...prev, [activeProfile.id]: database }));
-              patchTree(activeProfile.id, (tree) => ({
+            onActiveConnectionChange={handleActiveConnectionChange}
+            onSelectedDatabaseChange={(profileId, database) => {
+              setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));
+              patchTree(profileId, (tree) => ({
                 ...tree,
                 expandedDatabases: { ...tree.expandedDatabases, [database]: true },
               }));
-              const cached = treesRef.current[activeProfile.id]?.tablesByDatabase[database];
-              if (!cached) void loadTables(activeProfile.id, database, activeSession.sessionId);
+              const session = treesRef.current[profileId]?.session;
+              const cached = treesRef.current[profileId]?.tablesByDatabase[database];
+              if (session && !cached) void loadTables(profileId, database, session.sessionId);
             }}
             onActiveTableChange={handleActiveTableChange}
-            onRefreshTables={() => {
-              if (selectedDatabase) {
-                void loadTables(activeProfile.id, selectedDatabase, activeSession.sessionId);
+            onRefreshTables={(profileId, database) => {
+              const session = treesRef.current[profileId]?.session;
+              if (session && database) {
+                void loadTables(profileId, database, session.sessionId);
                 setRefreshTokens((prev) => ({
                   ...prev,
-                  [activeProfile.id]: (prev[activeProfile.id] ?? 0) + 1,
+                  [profileId]: (prev[profileId] ?? 0) + 1,
                 }));
               }
             }}
-            onRenameTable={(database, table, isView) =>
-              openTableAction(activeProfile.id, { kind: "renameTable", database, table, isView })
+            onRenameTable={(profileId, database, table, isView) =>
+              openTableAction(profileId, { kind: "renameTable", database, table, isView })
             }
-            onDuplicateTable={(database, table) =>
-              openTableAction(activeProfile.id, { kind: "duplicateTable", database, table })
+            onDuplicateTable={(profileId, database, table) =>
+              openTableAction(profileId, { kind: "duplicateTable", database, table })
             }
-            onEmptyTable={(database, table) =>
-              openTableAction(activeProfile.id, { kind: "emptyTable", database, table })
+            onEmptyTable={(profileId, database, table) =>
+              openTableAction(profileId, { kind: "emptyTable", database, table })
             }
-            onTruncateTable={(database, table) =>
-              openTableAction(activeProfile.id, { kind: "truncateTable", database, table })
+            onTruncateTable={(profileId, database, table) =>
+              openTableAction(profileId, { kind: "truncateTable", database, table })
             }
-            onDropTable={(database, table, isView) =>
-              openTableAction(activeProfile.id, { kind: "dropTable", database, table, isView })
+            onDropTable={(profileId, database, table, isView) =>
+              openTableAction(profileId, { kind: "dropTable", database, table, isView })
             }
           />
-        ) : activeProfile ? (
+        )}
+        {!showWorkspace && activeProfile ? (
           <ConnectionInfo
             profile={activeProfile}
             tree={activeTree ?? emptyTreeState()}
@@ -867,7 +916,7 @@ export default function App() {
             onEdit={() => setModal({ initial: activeProfile })}
             onNewConnection={() => setModal({ initial: null })}
           />
-        ) : (
+        ) : !showWorkspace ? (
           <main className="welcome-pane">
             <div className="welcome-card">
               <h2>开始使用 openNavicat</h2>
@@ -915,7 +964,7 @@ export default function App() {
               </button>
             </div>
           </main>
-        )}
+        ) : null}
       </div>
 
       <footer className="statusbar">
