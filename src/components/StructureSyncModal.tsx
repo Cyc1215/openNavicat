@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import CodeMirror from "@uiw/react-codemirror";
+import { MySQL, sql } from "@codemirror/lang-sql";
 import { api, toDbError } from "../api";
 import { toConnectParams } from "../connections";
 import type { ConnectionProfile, SchemaDiffKind, TableDiff } from "../types";
@@ -42,6 +44,21 @@ export default function StructureSyncModal({
   const [targetProfileId, setTargetProfileId] = useState(initialTarget?.id ?? "");
   const [sourceDb, setSourceDb] = useState(initialSourceDatabase ?? "");
   const [targetDb, setTargetDb] = useState("");
+  const [isLight, setIsLight] = useState(
+    () => document.documentElement.dataset.theme === "light",
+  );
+  const previewExtensions = useMemo(() => [sql({ dialect: MySQL })], []);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() =>
+      setIsLight(document.documentElement.dataset.theme === "light"),
+    );
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   const [sourceDbs, setSourceDbs] = useState<string[]>([]);
   const [targetDbs, setTargetDbs] = useState<string[]>([]);
@@ -258,11 +275,17 @@ export default function StructureSyncModal({
     });
   }
 
-  function previewText(diff: TableDiff | null): string {
-    if (!diff) return "点击上方表格中的行查看将要执行的 SQL";
-    if (diff.kind === "same") return "该表结构一致，无需同步";
-    return diff.statements.map((sql) => (sql.endsWith(";") ? sql : `${sql};`)).join("\n\n");
+  function previewSql(diff: TableDiff | null): string {
+    if (!diff || diff.kind === "same") return "";
+    return diff.statements.map((stmt) => (stmt.endsWith(";") ? stmt : `${stmt};`)).join("\n\n");
   }
+
+  const previewPlaceholder = !selectedDiff
+    ? "点击上方表格中的行查看将要执行的 SQL"
+    : selectedDiff.kind === "same"
+      ? "该表结构一致，无需同步"
+      : "";
+  const activePreviewSql = previewSql(selectedDiff);
 
   if (profiles.length === 0) {
     return (
@@ -471,7 +494,26 @@ export default function StructureSyncModal({
             {selectedStatus?.state === "error" && (
               <div className="sync-preview-error">{selectedStatus.message}</div>
             )}
-            <pre className="mono">{previewText(selectedDiff)}</pre>
+            {activePreviewSql ? (
+              <CodeMirror
+                className="sync-sql-codemirror"
+                value={activePreviewSql}
+                extensions={previewExtensions}
+                theme={isLight ? "light" : "dark"}
+                height="100%"
+                editable={false}
+                readOnly
+                basicSetup={{
+                  lineNumbers: true,
+                  highlightActiveLine: false,
+                  highlightActiveLineGutter: false,
+                  foldGutter: false,
+                  autocompletion: false,
+                }}
+              />
+            ) : (
+              <div className="sync-preview-empty">{previewPlaceholder}</div>
+            )}
           </div>
 
           {error && (

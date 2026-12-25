@@ -611,10 +611,12 @@ export default function App() {
             onClick={() => setConnectMenuOpen((open) => !open)}
           >
             <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <ellipse cx="12" cy="6" rx="6" ry="2.5" />
-              <path d="M6 6v12c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V6" />
-              <circle cx="18.5" cy="17.5" r="3" className="badge-circle" />
-              <path d="M17 17.5h3M18.5 16v3" className="badge-plus" />
+              <ellipse cx="11.5" cy="6.5" rx="6.2" ry="2.6" />
+              <path d="M5.3 6.5v10.5c0 1.44 2.78 2.6 6.2 2.6 1.25 0 2.42-.15 3.4-.42" />
+              <path d="M17.7 6.5v4.5" />
+              <path d="M5.3 11.75c0 1.44 2.78 2.6 6.2 2.6 1.38 0 2.65-.18 3.68-.5" />
+              <circle cx="17.5" cy="17.5" r="3.4" className="badge-circle" />
+              <path d="M16 17.5h3M17.5 16v3" className="badge-plus" />
             </svg>
             <span className="ribbon-label">
               连接 <span className="caret">▾</span>
@@ -635,7 +637,10 @@ export default function App() {
         </div>
 
         <button className="ribbon-button" onClick={handleNewQuery} title={activeSession ? "新建 SQL 查询" : "请先连接数据库"}>
-          <span className="ribbon-glyph query-glyph">ƒ</span>
+          <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15.8 5.2a2.6 2.6 0 0 0-4.4 1.6L9.8 17.4a2.6 2.6 0 0 1-2.6 2.2 2 2 0 0 1-1.3-.5" />
+            <path d="M7.8 11.4h6.8" />
+          </svg>
           <span className="ribbon-label">新建查询</span>
         </button>
 
@@ -652,7 +657,10 @@ export default function App() {
           }}
           title="刷新当前库的表和数据"
         >
-          <span className="ribbon-glyph">⟳</span>
+          <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 12a7 7 0 1 1-2.05-4.95L19 9.1" />
+            <path d="M19 4.7v4.4h-4.4" />
+          </svg>
           <span className="ribbon-label">刷新</span>
         </button>
 
@@ -663,7 +671,7 @@ export default function App() {
             onClick={() => setToolsMenuOpen((open) => !open)}
           >
             <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.4-2.4z" />
+              <path d="M15.3 6.2a4.3 4.3 0 0 0-5.4 5.4l-5.1 5.1a1.6 1.6 0 1 0 2.3 2.3l5.1-5.1a4.3 4.3 0 0 0 5.4-5.4L15 11.1l-2.1-2.1z" />
             </svg>
             <span className="ribbon-label">
               工具 <span className="caret">▾</span>
@@ -700,8 +708,10 @@ export default function App() {
           title="外观、字体与 AI 设置"
         >
           <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3.2" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.65 1 1.26 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
+            <g transform="translate(12 12) scale(0.76) translate(-12 -12)" strokeWidth="2.1">
+              <circle cx="12" cy="12" r="3.4" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.65 1 1.26 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
+            </g>
           </svg>
           <span className="ribbon-label">设置</span>
         </button>
@@ -712,9 +722,9 @@ export default function App() {
             onClick={() => setHelpMenuOpen((open) => !open)}
           >
             <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.1-2.5 3.7" />
-              <circle cx="12" cy="17" r="0.6" />
+              <circle cx="12" cy="12" r="7.6" />
+              <path d="M9.7 9.6a2.35 2.35 0 0 1 4.6.65c0 1.55-2.3 1.95-2.3 3.35" />
+              <path d="M12 16.4h.01" />
             </svg>
             <span className="ribbon-label">
               帮助 <span className="caret">▾</span>

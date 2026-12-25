@@ -827,23 +827,43 @@
 
 .sync-preview {
   flex: none;
-  height: 150px;
+  height: 160px;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
   border-radius: 4px;
   overflow: hidden;
-  background: var(--input-bg);
+  background: var(--code-bg);
 }
 
-.sync-preview pre {
+.sync-sql-codemirror {
   flex: 1;
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  font-size: calc(12px * var(--font-scale));
-  line-height: 1.5;
-  user-select: text;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sync-sql-codemirror .cm-editor {
+  height: 100%;
+  font-size: calc(12.5px * var(--font-scale));
+  background: var(--code-bg);
+}
+
+.sync-sql-codemirror .cm-editor.cm-focused {
+  outline: none;
+}
+
+.sync-sql-codemirror .cm-content,
+.sync-sql-codemirror .cm-gutters {
+  font-family: var(--mono);
+  line-height: 1.6;
+}
+
+.sync-preview-empty {
+  flex: 1;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: calc(12.5px * var(--font-scale));
+  user-select: none;
 }
 
 .sync-preview-error {

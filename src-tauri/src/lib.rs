@@ -147,8 +147,9 @@ async fn open_structure_sync_window(app: tauri::AppHandle) -> Result<(), DbError
         WebviewUrl::App("sync.html".into()),
     )
     .title("结构同步 - openNavicat")
-    .inner_size(1080.0, 780.0)
-    .min_inner_size(880.0, 620.0)
+    .inner_size(1080.0, 640.0)
+    .min_inner_size(880.0, 520.0)
+    .center()
     .build()
     .map_err(|error| DbError::new(error.to_string()))?;
     Ok(())
