@@ -329,6 +329,7 @@ table.grid.objects-table th.numeric {
 }
 
 .batch-sub-tabs-list button {
+  position: relative;
   flex: none;
   white-space: nowrap;
 }

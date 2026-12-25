@@ -1,9 +1,11 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from "react";
 import { api, toDbError } from "../api";
 import {
@@ -55,6 +57,333 @@ export type TableMutation =
   | { kind: "dropDatabase"; database: string; nonce: number };
 
 const OBJECTS_TAB_ID = "objects";
+const DRAG_THRESHOLD_PX = 5;
+const AUTO_SCROLL_EDGE_PX = 28;
+const AUTO_SCROLL_MAX_STEP = 12;
+
+type ResultSetItem = {
+  id: number;
+  sql: string;
+  result: QueryResult;
+};
+
+type DragReorderState = {
+  dragId: number;
+  fromIndex: number;
+  targetIndex: number;
+  shifts: number[];
+};
+
+function reorderItems<T extends { id: number }>(
+  items: T[],
+  fromId: number,
+  targetIndex: number,
+): T[] {
+  const fromIndex = items.findIndex((item) => item.id === fromId);
+  if (fromIndex === -1) return items;
+  const bounded = Math.max(0, Math.min(items.length - 1, targetIndex));
+  if (bounded === fromIndex) return items;
+  const next = items.slice();
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(bounded, 0, moved);
+  return next;
+}
+
+function calcTargetIndex(origRects: DOMRect[], fromIndex: number, pointerX: number): number {
+  if (origRects.length === 0) return fromIndex;
+  const fromCenter = origRects[fromIndex].left + origRects[fromIndex].width / 2;
+  if (pointerX >= fromCenter) {
+    let target = fromIndex;
+    for (let i = fromIndex + 1; i < origRects.length; i++) {
+      const mid = origRects[i].left + origRects[i].width / 2;
+      if (pointerX > mid) target = i;
+      else break;
+    }
+    return target;
+  }
+  let target = fromIndex;
+  for (let i = fromIndex - 1; i >= 0; i--) {
+    const mid = origRects[i].left + origRects[i].width / 2;
+    if (pointerX < mid) target = i;
+    else break;
+  }
+  return target;
+}
+
+function computeShifts(origRects: DOMRect[], fromIndex: number, targetIndex: number): number[] {
+  const count = origRects.length;
+  const shifts = new Array<number>(count).fill(0);
+  if (count < 2 || fromIndex === targetIndex) return shifts;
+  const gap = Math.max(0, origRects[1].left - origRects[0].right);
+  const draggedSpan = origRects[fromIndex].width + gap;
+  if (targetIndex > fromIndex) {
+    for (let i = fromIndex + 1; i <= targetIndex; i++) {
+      shifts[i] = -draggedSpan;
+    }
+    shifts[fromIndex] = origRects[targetIndex].right - origRects[fromIndex].right;
+  } else {
+    for (let i = targetIndex; i < fromIndex; i++) {
+      shifts[i] = draggedSpan;
+    }
+    shifts[fromIndex] = origRects[targetIndex].left - origRects[fromIndex].left;
+  }
+  return shifts;
+}
+
+function createDragGhost(sourceEl: HTMLElement, rect: DOMRect): HTMLElement {
+  const ghost = sourceEl.cloneNode(true) as HTMLElement;
+  ghost.removeAttribute("data-tab-id");
+  ghost.removeAttribute("data-reorder-id");
+  ghost.removeAttribute("title");
+  ghost.querySelector(".tab-close")?.remove();
+
+  const computed = window.getComputedStyle(sourceEl);
+  ghost.classList.add("tab-drag-ghost");
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  ghost.style.left = "0px";
+  ghost.style.top = "0px";
+  ghost.style.display = computed.display;
+  ghost.style.alignItems = computed.alignItems;
+  ghost.style.justifyContent = computed.justifyContent;
+  ghost.style.gap = computed.gap;
+  ghost.style.padding = computed.padding;
+  ghost.style.font = computed.font;
+  ghost.style.lineHeight = computed.lineHeight;
+  ghost.style.borderRadius = computed.borderRadius;
+  ghost.style.whiteSpace = computed.whiteSpace;
+  ghost.style.boxSizing = "border-box";
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function useTabReorder({
+  containerRef,
+  itemCount,
+  ignoreSelector,
+  onReorder,
+}: {
+  containerRef: RefObject<HTMLElement | null>;
+  itemCount: number;
+  ignoreSelector?: string;
+  onReorder: (fromId: number, targetIndex: number) => void;
+}) {
+  const [dragState, setDragState] = useState<DragReorderState | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const onReorderRef = useRef(onReorder);
+  onReorderRef.current = onReorder;
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      if (suppressTimerRef.current !== null) {
+        window.clearTimeout(suppressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const consumeSuppressedClick = useCallback(() => {
+    if (!suppressClickRef.current) return false;
+    suppressClickRef.current = false;
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = null;
+    }
+    return true;
+  }, []);
+
+  const startDrag = useCallback(
+    (event: ReactPointerEvent<HTMLElement>, dragId: number, fromIndex: number) => {
+      if (event.button !== 0 || itemCount < 2) return;
+      if (ignoreSelector && (event.target as HTMLElement).closest(ignoreSelector)) return;
+      const container = containerRef.current;
+      const sourceEl = event.currentTarget;
+      if (!container) return;
+
+      cleanupRef.current?.();
+
+      const startX = event.clientX;
+      const startScrollLeft = container.scrollLeft;
+      let active = false;
+      let lastClientX = startX;
+      let currentTargetIndex = fromIndex;
+      let origRects: DOMRect[] = [];
+      let startRect: DOMRect | null = null;
+      let ghostEl: HTMLElement | null = null;
+      let rafId: number | null = null;
+
+      const positionGhost = (clientX: number) => {
+        if (!ghostEl || !startRect) return;
+        const containerRect = container.getBoundingClientRect();
+        const rawX = startRect.left + (clientX - startX);
+        const minX = containerRect.left - 6;
+        const maxX = Math.max(minX, containerRect.right - startRect.width + 6);
+        const clampedX = Math.min(maxX, Math.max(minX, rawX));
+        const topY = startRect.top - 2;
+        ghostEl.style.transform = `translate3d(${clampedX}px, ${topY}px, 0) scale(1.03)`;
+      };
+
+      const updateTarget = (clientX: number) => {
+        if (origRects.length === 0) return;
+        const scrollDelta = container.scrollLeft - startScrollLeft;
+        const pointerX = clientX + scrollDelta;
+        const nextTarget = calcTargetIndex(origRects, fromIndex, pointerX);
+        if (nextTarget !== currentTargetIndex) {
+          currentTargetIndex = nextTarget;
+          setDragState({
+            dragId,
+            fromIndex,
+            targetIndex: nextTarget,
+            shifts: computeShifts(origRects, fromIndex, nextTarget),
+          });
+        }
+      };
+
+      const stopAutoScroll = () => {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      };
+
+      const tickAutoScroll = () => {
+        rafId = null;
+        if (!active) return;
+        const rect = container.getBoundingClientRect();
+        let delta = 0;
+        if (lastClientX < rect.left + AUTO_SCROLL_EDGE_PX) {
+          delta = -Math.min(
+            AUTO_SCROLL_MAX_STEP,
+            Math.ceil((rect.left + AUTO_SCROLL_EDGE_PX - lastClientX) / 3),
+          );
+        } else if (lastClientX > rect.right - AUTO_SCROLL_EDGE_PX) {
+          delta = Math.min(
+            AUTO_SCROLL_MAX_STEP,
+            Math.ceil((lastClientX - (rect.right - AUTO_SCROLL_EDGE_PX)) / 3),
+          );
+        }
+        if (delta !== 0) {
+          const before = container.scrollLeft;
+          container.scrollLeft += delta;
+          if (container.scrollLeft !== before) {
+            updateTarget(lastClientX);
+          }
+          rafId = window.requestAnimationFrame(tickAutoScroll);
+        }
+      };
+
+      const scheduleAutoScroll = () => {
+        if (rafId === null && active) {
+          rafId = window.requestAnimationFrame(tickAutoScroll);
+        }
+      };
+
+      const markSuppressClick = () => {
+        suppressClickRef.current = true;
+        if (suppressTimerRef.current !== null) {
+          window.clearTimeout(suppressTimerRef.current);
+        }
+        suppressTimerRef.current = window.setTimeout(() => {
+          suppressClickRef.current = false;
+          suppressTimerRef.current = null;
+        }, 0);
+      };
+
+      const cleanup = () => {
+        stopAutoScroll();
+        ghostEl?.remove();
+        ghostEl = null;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKeyDown);
+        container.classList.remove("is-tab-reordering");
+        document.body.classList.remove("is-tab-dragging");
+        cleanupRef.current = null;
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        lastClientX = ev.clientX;
+        if (!active) {
+          if (Math.abs(ev.clientX - startX) < DRAG_THRESHOLD_PX) return;
+          const els = Array.from(container.querySelectorAll<HTMLElement>("[data-reorder-id]"));
+          origRects = els.map((el) => el.getBoundingClientRect());
+          if (fromIndex < 0 || fromIndex >= origRects.length) {
+            cleanup();
+            return;
+          }
+          startRect = origRects[fromIndex];
+          active = true;
+          container.classList.add("is-tab-reordering");
+          document.body.classList.add("is-tab-dragging");
+          window.getSelection()?.removeAllRanges();
+          ghostEl = createDragGhost(sourceEl, startRect);
+          positionGhost(ev.clientX);
+          const scrollDelta = container.scrollLeft - startScrollLeft;
+          currentTargetIndex = calcTargetIndex(origRects, fromIndex, ev.clientX + scrollDelta);
+          setDragState({
+            dragId,
+            fromIndex,
+            targetIndex: currentTargetIndex,
+            shifts: computeShifts(origRects, fromIndex, currentTargetIndex),
+          });
+        } else {
+          ev.preventDefault();
+          positionGhost(ev.clientX);
+          updateTarget(ev.clientX);
+        }
+        scheduleAutoScroll();
+      };
+
+      const finish = (commit: boolean) => {
+        const wasActive = active;
+        const targetIndex = currentTargetIndex;
+        cleanup();
+        if (wasActive) {
+          setDragState(null);
+          markSuppressClick();
+          if (commit && targetIndex !== fromIndex) {
+            onReorderRef.current(dragId, targetIndex);
+          }
+        }
+      };
+
+      const onUp = () => finish(true);
+      const onCancel = () => finish(false);
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") finish(false);
+      };
+
+      cleanupRef.current = cleanup;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKeyDown);
+    },
+    [containerRef, ignoreSelector, itemCount],
+  );
+
+  const getItemDragClass = useCallback(
+    (itemId: number) => {
+      if (!dragState) return "";
+      return dragState.dragId === itemId ? "tab-drag-placeholder" : "";
+    },
+    [dragState],
+  );
+
+  const getItemDragStyle = useCallback(
+    (index: number) => {
+      if (!dragState) return undefined;
+      const shift = dragState.shifts[index] ?? 0;
+      return shift === 0 ? undefined : { transform: `translate3d(${shift}px, 0, 0)` };
+    },
+    [dragState],
+  );
+
+  return { startDrag, consumeSuppressedClick, getItemDragClass, getItemDragStyle };
+}
 
 type Load<T> =
   | { status: "idle" }
@@ -454,6 +783,18 @@ export default function SessionWorkspace({
     tabsScrollRef.current?.scrollBy({ left: direction * 260, behavior: "smooth" });
   }
 
+  const mainTabReorder = useTabReorder({
+    containerRef: tabsScrollRef,
+    itemCount: tabs.length,
+    ignoreSelector: ".tab-close",
+    onReorder: (fromId, targetIndex) => {
+      setTabState((prev) => {
+        const nextTabs = reorderItems(prev.tabs, fromId, targetIndex);
+        return nextTabs === prev.tabs ? prev : { ...prev, tabs: nextTabs };
+      });
+    },
+  });
+
   return (
     <main className="content">
       <div className="tab-bar">
@@ -482,15 +823,23 @@ export default function SessionWorkspace({
           </button>
         )}
         <div className="tabs-scroll" ref={tabsScrollRef} onScroll={updateTabScrollState}>
-          {tabs.map((tab) => (
-            <div
-              key={tab.id}
-              data-tab-id={tab.id}
-              className={`tab${tab.id === activeTab?.id ? " active" : ""}`}
-              title={tab.kind === "table" ? `${tab.database}.${tab.table}` : tab.title}
-              onClick={() => setTabState((prev) => ({ ...prev, activeTabId: tab.id }))}
-              onContextMenu={(e) => openTabMenu(e, tab.id)}
-            >
+          {tabs.map((tab, index) => {
+            const dragClass = mainTabReorder.getItemDragClass(tab.id);
+            return (
+              <div
+                key={tab.id}
+                data-tab-id={tab.id}
+                data-reorder-id={tab.id}
+                className={`tab${tab.id === activeTab?.id ? " active" : ""}${dragClass ? ` ${dragClass}` : ""}`}
+                style={mainTabReorder.getItemDragStyle(index)}
+                title={tab.kind === "table" ? `${tab.database}.${tab.table}` : tab.title}
+                onPointerDown={(event) => mainTabReorder.startDrag(event, tab.id, index)}
+                onClick={() => {
+                  if (mainTabReorder.consumeSuppressedClick()) return;
+                  setTabState((prev) => ({ ...prev, activeTabId: tab.id }));
+                }}
+                onContextMenu={(e) => openTabMenu(e, tab.id)}
+              >
               {tab.kind === "sql" && <span className="tab-query-icon">ƒ</span>}
               {tab.kind === "table" && (
                 <svg className="objects-tab-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -509,8 +858,9 @@ export default function SessionWorkspace({
               >
                 ×
               </button>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
         {canScrollRight && (
           <button
@@ -679,10 +1029,18 @@ function SqlTabPane({
   const [sql, setSql] = useState(initialSql);
   const [sqlLoad, setSqlLoad] = useState<Load<QueryResult>>(IDLE);
   const [batchRows, setBatchRows] = useState<SqlBatchRow[]>([]);
-  const [resultSets, setResultSets] = useState<{ sql: string; result: QueryResult }[]>([]);
+  const [resultSets, setResultSets] = useState<ResultSetItem[]>([]);
   const [resultRunId, setResultRunId] = useState(0);
   const [visitedResultTabs, setVisitedResultTabs] = useState<number[]>([]);
   const [resultTab, setResultTab] = useState<"summary" | number>("summary");
+  const resultTabsListRef = useRef<HTMLDivElement>(null);
+  const resultTabReorder = useTabReorder({
+    containerRef: resultTabsListRef,
+    itemCount: resultSets.length,
+    onReorder: (fromId, targetIndex) => {
+      setResultSets((prev) => reorderItems(prev, fromId, targetIndex));
+    },
+  });
   const [aiOpen, setAiOpen] = useState(false);
   const [aiTrigger, setAiTrigger] = useState<AiAnalysisTrigger | null>(null);
   const aiNonceRef = useRef(1);
@@ -737,7 +1095,7 @@ function SqlTabPane({
     setSqlLoad({ status: "loading" });
 
     const collected: SqlBatchRow[] = [];
-    const collectedResults: { sql: string; result: QueryResult }[] = [];
+    const collectedResults: ResultSetItem[] = [];
     let totalAffected = 0;
 
     try {
@@ -747,7 +1105,11 @@ function SqlTabPane({
           const result = await api.runSql(sessionId, statements[index], database || null);
           if (request !== dataRequest.current) return;
           if (result.columns.length > 0) {
-            collectedResults.push({ sql: statements[index], result });
+            collectedResults.push({
+              id: collectedResults.length,
+              sql: statements[index],
+              result,
+            });
           }
           if (result.rowsAffected !== null) totalAffected += result.rowsAffected;
           collected.push({
@@ -789,9 +1151,11 @@ function SqlTabPane({
 
       if (request !== dataRequest.current) return;
       if (collectedResults.length > 0) {
-        setResultTab(0);
+        setResultTab(collectedResults[0].id);
         setVisitedResultTabs(
-          collectedResults.length <= 5 ? collectedResults.map((_, idx) => idx) : [0],
+          collectedResults.length <= 5
+            ? collectedResults.map((item) => item.id)
+            : [collectedResults[0].id],
         );
       }
       const lastRowsResult = collectedResults[collectedResults.length - 1]?.result ?? null;
@@ -814,7 +1178,9 @@ function SqlTabPane({
   }
 
   const activeResultSet =
-    typeof resultTab === "number" ? (resultSets[resultTab] ?? null) : null;
+    typeof resultTab === "number"
+      ? (resultSets.find((item) => item.id === resultTab) ?? null)
+      : null;
   const targetResultSet = activeResultSet ?? resultSets[resultSets.length - 1] ?? null;
   const hasResult = resultSets.length > 0;
   const hasSummary = batchRows.length > 0;
@@ -903,26 +1269,35 @@ function SqlTabPane({
           />
           {batchRows.length > 0 && (
             <div className="batch-sub-tabs sub-tabs">
-              <div className="batch-sub-tabs-list">
+              <div className="batch-sub-tabs-list" ref={resultTabsListRef}>
                 <button
                   className={resultTab === "summary" || !activeResultSet ? "active" : ""}
                   onClick={() => setResultTab("summary")}
                 >
                   摘要
                 </button>
-                {resultSets.map((item, idx) => (
-                  <button
-                    key={idx}
-                    className={resultTab === idx ? "active" : ""}
-                    title={item.sql}
-                    onClick={() => {
-                      setResultTab(idx);
-                      setVisitedResultTabs((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
-                    }}
-                  >
-                    {resultSets.length > 1 ? `结果 ${idx + 1}` : "结果"}
-                  </button>
-                ))}
+                {resultSets.map((item, idx) => {
+                  const dragClass = resultTabReorder.getItemDragClass(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      data-reorder-id={item.id}
+                      className={`${resultTab === item.id ? "active" : ""}${dragClass ? ` ${dragClass}` : ""}`.trim()}
+                      style={resultTabReorder.getItemDragStyle(idx)}
+                      title={item.sql}
+                      onPointerDown={(event) => resultTabReorder.startDrag(event, item.id, idx)}
+                      onClick={() => {
+                        if (resultTabReorder.consumeSuppressedClick()) return;
+                        setResultTab(item.id);
+                        setVisitedResultTabs((prev) =>
+                          prev.includes(item.id) ? prev : [...prev, item.id],
+                        );
+                      }}
+                    >
+                      {resultSets.length > 1 ? `结果 ${item.id + 1}` : "结果"}
+                    </button>
+                  );
+                })}
               </div>
               {aiSettings.enabled && (
                 <button
@@ -951,12 +1326,12 @@ function SqlTabPane({
               >
                 <BatchSummaryTable rows={batchRows} />
               </div>
-              {resultSets.map((item, idx) => {
-                if (!visitedResultTabs.includes(idx) && resultTab !== idx) return null;
-                const visible = resultTab === idx;
+              {resultSets.map((item) => {
+                if (!visitedResultTabs.includes(item.id) && resultTab !== item.id) return null;
+                const visible = resultTab === item.id;
                 return (
                   <div
-                    key={`${resultRunId}-${idx}`}
+                    key={`${resultRunId}-${item.id}`}
                     style={{
                       display: visible ? "flex" : "none",
                       flexDirection: "column",
@@ -983,7 +1358,7 @@ function SqlTabPane({
                   ? "运行失败"
                   : activeResultSet
                     ? batchRows.length > 1
-                      ? `已运行 ${batchRows.length} 条语句 · ${resultSets.length > 1 ? `结果 ${(resultTab as number) + 1}/${resultSets.length} · ` : ""}${describeResult(activeResultSet.result)}`
+                      ? `已运行 ${batchRows.length} 条语句 · ${resultSets.length > 1 ? `结果 ${activeResultSet.id + 1}/${resultSets.length} · ` : ""}${describeResult(activeResultSet.result)}`
                       : describeResult(activeResultSet.result)
                     : sqlLoad.status === "done"
                       ? batchRows.length > 1
