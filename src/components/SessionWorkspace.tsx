@@ -595,30 +595,31 @@ export default function SessionWorkspace({
       viewRequest && "database" in viewRequest && viewRequest.database
         ? viewRequest.database
         : (sessionMap.get(initialProfileId)?.selectedDatabase ?? activeDatabase);
-    const first: TabItem =
-      viewRequest?.kind === "table"
-        ? {
-            id: 1,
-            kind: "table",
-            profileId: initialProfileId,
-            title: `${viewRequest.database}.${viewRequest.table}`,
-            database: viewRequest.database,
-            table: viewRequest.table,
-            initialTableTab: viewRequest.tab ?? "data",
-            tableTabRequest: null,
-          }
-        : {
-            id: 1,
-            kind: "sql",
-            profileId: initialProfileId,
-            database: initialDb,
-            title: "查询",
-            initialSql: viewRequest?.kind === "sql" ? (viewRequest.sql ?? "") : "",
-          };
-    return {
-      tabs: [first],
-      activeTabId: viewRequest?.kind === "objects" ? OBJECTS_TAB_ID : first.id,
-    };
+    if (viewRequest?.kind === "table") {
+      const first: TabItem = {
+        id: 1,
+        kind: "table",
+        profileId: initialProfileId,
+        title: `${viewRequest.database}.${viewRequest.table}`,
+        database: viewRequest.database,
+        table: viewRequest.table,
+        initialTableTab: viewRequest.tab ?? "data",
+        tableTabRequest: null,
+      };
+      return { tabs: [first], activeTabId: first.id };
+    }
+    if (viewRequest?.kind === "sql") {
+      const first: TabItem = {
+        id: 1,
+        kind: "sql",
+        profileId: initialProfileId,
+        database: initialDb,
+        title: "查询",
+        initialSql: viewRequest.sql ?? "",
+      };
+      return { tabs: [first], activeTabId: first.id };
+    }
+    return { tabs: [], activeTabId: OBJECTS_TAB_ID };
   });
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);

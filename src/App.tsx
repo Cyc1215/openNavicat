@@ -242,11 +242,6 @@ export default function App() {
         ? prev.map((item) => (item.id === profile.id ? profile : item))
         : [...prev, profile],
     );
-    if (existing) {
-      nonceRef.current += 1;
-      setViewRequest({ kind: "sql", profileId: profile.id, nonce: nonceRef.current });
-      setActiveTable((prev) => (prev?.connectionId === profile.id ? null : prev));
-    }
   }
 
   const handleSelectConnection = useCallback((profileId: string) => {
