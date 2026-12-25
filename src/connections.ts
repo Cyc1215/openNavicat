@@ -10,6 +10,7 @@ export function newProfileId(): string {
 
 export function toConnectParams(profile: ConnectionProfile): ConnectParams {
   return {
+    dbType: profile.dbType,
     host: profile.host.trim(),
     port: profile.port,
     user: profile.user.trim(),
@@ -30,6 +31,7 @@ export function loadProfiles(): ConnectionProfile[] {
       .filter((item) => typeof item.id === "string" && typeof item.host === "string")
       .map((item) => ({
         id: String(item.id),
+        dbType: item.dbType === "mariadb" ? "mariadb" : "mysql",
         name: typeof item.name === "string" && item.name ? item.name : String(item.host),
         host: String(item.host),
         port: typeof item.port === "number" ? item.port : 3306,

@@ -122,6 +122,21 @@
   );
 }
 
+.db-cylinder.mariadb {
+  border-color: var(--status-mariadb-online);
+  background: linear-gradient(
+    180deg,
+    transparent 25%,
+    rgba(47, 209, 189, 0.35) 26%,
+    rgba(47, 209, 189, 0.35) 32%,
+    transparent 33%,
+    transparent 60%,
+    rgba(47, 209, 189, 0.35) 61%,
+    rgba(47, 209, 189, 0.35) 68%,
+    transparent 69%
+  );
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: 125px 1fr;
@@ -141,6 +156,7 @@
 }
 
 .form-grid input:not([type="checkbox"]),
+.form-grid select,
 .ssl-panel select {
   height: 30px;
   padding: 0 9px;
@@ -152,8 +168,14 @@
 }
 
 .form-grid input:focus,
+.form-grid select:focus,
 .ssl-panel select:focus {
   border-color: var(--accent-bright);
+}
+
+.form-grid select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .form-grid .port-input {

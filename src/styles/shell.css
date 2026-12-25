@@ -118,6 +118,10 @@
   background: linear-gradient(180deg, var(--menu-dot-top), var(--menu-dot-bottom));
 }
 
+.menu-db-dot.mariadb {
+  background: linear-gradient(180deg, var(--menu-dot-mariadb-top), var(--menu-dot-mariadb-bottom));
+}
+
 .active-target {
   flex: 0 1 auto;
   min-width: 0;

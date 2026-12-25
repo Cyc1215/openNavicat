@@ -73,21 +73,31 @@ struct ColumnMeta {
     collation: Option<String>,
 }
 
+fn norm_default_value(default_value: Option<&str>) -> String {
+    let Some(raw) = default_value else {
+        return String::new();
+    };
+    let trimmed = raw.trim();
+    // MariaDB reports SQL `DEFAULT NULL` as the unquoted string `"NULL"`.
+    if trimmed.eq_ignore_ascii_case("NULL") {
+        return String::new();
+    }
+    if trimmed.eq_ignore_ascii_case("current_timestamp")
+        || trimmed.eq_ignore_ascii_case("current_timestamp()")
+    {
+        return "CURRENT_TIMESTAMP".to_string();
+    }
+    // MariaDB wraps string literal defaults in single quotes (e.g. `'active'`), whereas MySQL does not.
+    if trimmed.len() >= 2 && trimmed.starts_with('\'') && trimmed.ends_with('\'') {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        return inner.replace("''", "'");
+    }
+    trimmed.to_string()
+}
+
 impl ColumnMeta {
     fn signature(&self) -> String {
-        let default = match &self.default_value {
-            Some(value) => {
-                let trimmed = value.trim();
-                if trimmed.eq_ignore_ascii_case("current_timestamp")
-                    || trimmed.eq_ignore_ascii_case("current_timestamp()")
-                {
-                    "CURRENT_TIMESTAMP".to_string()
-                } else {
-                    trimmed.to_string()
-                }
-            }
-            None => String::new(),
-        };
+        let default = norm_default_value(self.default_value.as_deref());
         let extra = self
             .extra
             .to_ascii_lowercase()
@@ -653,5 +663,24 @@ mod tests {
         let stripped = strip_auto_increment(sql);
         assert!(!stripped.contains("AUTO_INCREMENT=42"));
         assert!(stripped.contains("`id` int AUTO_INCREMENT"));
+    }
+
+    #[test]
+    fn normalizes_mariadb_and_mysql_column_defaults() {
+        assert_eq!(norm_default_value(None), "");
+        assert_eq!(norm_default_value(Some("NULL")), "");
+        assert_eq!(norm_default_value(Some("'NULL'")), "NULL");
+        assert_eq!(norm_default_value(Some("'active'")), "active");
+        assert_eq!(norm_default_value(Some("active")), "active");
+        assert_eq!(norm_default_value(Some("'it''s'")), "it's");
+        assert_eq!(norm_default_value(Some("''")), "");
+        assert_eq!(
+            norm_default_value(Some("current_timestamp()")),
+            "CURRENT_TIMESTAMP"
+        );
+        assert_eq!(
+            norm_default_value(Some("CURRENT_TIMESTAMP")),
+            "CURRENT_TIMESTAMP"
+        );
     }
 }

@@ -33,9 +33,35 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DbType {
+    #[default]
+    Mysql,
+    Mariadb,
+}
+
+pub fn detect_server_kind(version: &str) -> DbType {
+    if version.to_ascii_lowercase().contains("mariadb") {
+        DbType::Mariadb
+    } else {
+        DbType::Mysql
+    }
+}
+
+pub fn server_label(version: &str) -> String {
+    if matches!(detect_server_kind(version), DbType::Mariadb) {
+        version.to_string()
+    } else {
+        format!("MySQL {version}")
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectParams {
+    #[serde(default)]
+    pub db_type: DbType,
     pub host: String,
     pub port: u16,
     pub user: String,
@@ -61,6 +87,7 @@ pub enum SslMode {
 pub struct SessionInfo {
     pub session_id: String,
     pub server_version: String,
+    pub server_kind: DbType,
     pub databases: Vec<String>,
     pub current_database: Option<String>,
 }
@@ -297,10 +324,11 @@ pub async fn test_connection(params: ConnectParams) -> Result<String, DbError> {
         .fetch_one(&mut connection)
         .await?;
     let _ = connection.close().await;
+    let label = server_label(&version);
     Ok(if is_en() {
-        format!("Connected (MySQL {version})")
+        format!("Connected ({label})")
     } else {
-        format!("连接成功（MySQL {version}）")
+        format!("连接成功（{label}）")
     })
 }
 
@@ -314,9 +342,12 @@ pub async fn connect(state: &AppState, params: ConnectParams) -> Result<SessionI
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .connect_lazy_with(options);
 
+    let server_version = query_text(&pool, "SELECT VERSION()").await?;
+    let server_kind = detect_server_kind(&server_version);
     let info = SessionInfo {
         session_id: new_session_id(),
-        server_version: query_text(&pool, "SELECT VERSION()").await?,
+        server_version,
+        server_kind,
         current_database: sqlx::query_scalar::<_, Option<String>>("SELECT DATABASE()")
             .fetch_one(&pool)
             .await?,
@@ -958,5 +989,17 @@ mod tests {
     #[test]
     fn session_ids_are_unique() {
         assert_ne!(new_session_id(), new_session_id());
+    }
+
+    #[test]
+    fn detects_mariadb_and_formats_server_label() {
+        assert_eq!(detect_server_kind("11.4.2-MariaDB"), DbType::Mariadb);
+        assert_eq!(
+            detect_server_kind("10.11.6-mariadb-1:10.11.6+maria~ubu2204"),
+            DbType::Mariadb
+        );
+        assert_eq!(detect_server_kind("8.0.36"), DbType::Mysql);
+        assert_eq!(server_label("11.4.2-MariaDB"), "11.4.2-MariaDB");
+        assert_eq!(server_label("8.0.36"), "MySQL 8.0.36");
     }
 }

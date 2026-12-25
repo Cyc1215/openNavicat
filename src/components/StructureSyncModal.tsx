@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import CodeMirror from "@uiw/react-codemirror";
-import { MySQL, sql } from "@codemirror/lang-sql";
+import { MariaSQL, MySQL, sql } from "@codemirror/lang-sql";
 import { api, toDbError } from "../api";
 import { toConnectParams } from "../connections";
 import { useI18n, type MessageKey } from "../i18n";
@@ -49,7 +49,12 @@ export default function StructureSyncModal({
   const [isLight, setIsLight] = useState(
     () => document.documentElement.dataset.theme === "light",
   );
-  const previewExtensions = useMemo(() => [sql({ dialect: MySQL })], []);
+  const sourceProfile = profiles.find((p) => p.id === sourceProfileId);
+  const targetProfile = profiles.find((p) => p.id === targetProfileId);
+  const previewExtensions = useMemo(
+    () => [sql({ dialect: sourceProfile?.dbType === "mariadb" ? MariaSQL : MySQL })],
+    [sourceProfile?.dbType],
+  );
 
   useEffect(() => {
     const observer = new MutationObserver(() =>
@@ -77,8 +82,6 @@ export default function StructureSyncModal({
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
 
-  const sourceProfile = profiles.find((p) => p.id === sourceProfileId);
-  const targetProfile = profiles.find((p) => p.id === targetProfileId);
   const busy = comparing || applying;
 
   useEffect(() => {

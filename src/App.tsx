@@ -21,6 +21,7 @@ import { applySettings, loadSettings, persistSettings, type AppSettings } from "
 import type {
   ConnectionProfile,
   DbError,
+  DbType,
   SessionInfo,
   TableInfo,
   UpdateCheckOutcome,
@@ -46,7 +47,7 @@ export default function App() {
     table: string;
   } | null>(null);
   const [refreshTokens, setRefreshTokens] = useState<Record<string, number>>({});
-  const [modal, setModal] = useState<{ initial: ConnectionProfile | null } | null>(null);
+  const [modal, setModal] = useState<{ initial: ConnectionProfile | null; dbType?: DbType } | null>(null);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [helpMenuOpen, setHelpMenuOpen] = useState(false);
@@ -621,6 +622,7 @@ export default function App() {
       {
         profileId: profile.id,
         name: profile.name,
+        dbType: session.serverKind ?? profile.dbType,
         session,
         selectedDatabase:
           selectedDatabases[profile.id] ||
@@ -659,10 +661,18 @@ export default function App() {
               <button
                 onClick={() => {
                   setConnectMenuOpen(false);
-                  setModal({ initial: null });
+                  setModal({ initial: null, dbType: "mysql" });
                 }}
               >
                 <span className="menu-db-dot" /> MySQL...
+              </button>
+              <button
+                onClick={() => {
+                  setConnectMenuOpen(false);
+                  setModal({ initial: null, dbType: "mariadb" });
+                }}
+              >
+                <span className="menu-db-dot mariadb" /> MariaDB...
               </button>
             </div>
           )}
@@ -825,7 +835,7 @@ export default function App() {
               ? { connectionId: activeConnectionId, database: selectedDatabase }
               : null
           }
-          onNewConnection={() => setModal({ initial: null })}
+          onNewConnection={(dbType = "mysql") => setModal({ initial: null, dbType })}
           onSelectConnection={handleSelectConnection}
           onOpenConnection={handleOpenConnection}
           onToggleConnection={handleToggleConnection}
@@ -961,7 +971,7 @@ export default function App() {
             }}
             onDisconnect={() => void handleDisconnect(activeProfile.id)}
             onEdit={() => setModal({ initial: activeProfile })}
-            onNewConnection={() => setModal({ initial: null })}
+            onNewConnection={() => setModal({ initial: null, dbType: activeProfile.dbType })}
           />
         ) : !showWorkspace ? (
           <main className="welcome-pane">
@@ -1004,9 +1014,14 @@ export default function App() {
                   })}
                 </div>
               )}
-              <button className="primary" onClick={() => setModal({ initial: null })}>
-                {t("app.welcome.newConnection")}
-              </button>
+              <div className="welcome-actions">
+                <button className="primary" onClick={() => setModal({ initial: null, dbType: "mysql" })}>
+                  {t("app.welcome.newConnection")}
+                </button>
+                <button className="secondary-button" onClick={() => setModal({ initial: null, dbType: "mariadb" })}>
+                  {t("app.welcome.newMariadbConnection")}
+                </button>
+              </div>
             </div>
           </main>
         ) : null}
@@ -1024,6 +1039,7 @@ export default function App() {
       {modal && (
         <ConnectionForm
           initial={modal.initial}
+          defaultDbType={modal.dbType}
           onClose={() => setModal(null)}
           onSubmit={handleModalSubmit}
         />

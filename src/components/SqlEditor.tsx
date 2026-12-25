@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import CodeMirror from "@uiw/react-codemirror";
-import { MySQL, sql } from "@codemirror/lang-sql";
+import { MariaSQL, MySQL, sql } from "@codemirror/lang-sql";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorSelection, EditorState, Prec } from "@codemirror/state";
 import { format } from "sql-formatter";
 import { useI18n } from "../i18n";
+import type { DbType } from "../types";
 
 interface Props {
+  dbType?: DbType;
   value: string;
   running: boolean;
   connections: { id: string; name: string }[];
@@ -58,6 +60,7 @@ async function writeClipboardText(text: string): Promise<void> {
 }
 
 export default function SqlEditor({
+  dbType = "mysql",
   value,
   running,
   connections,
@@ -109,7 +112,7 @@ export default function SqlEditor({
 
   const extensions = useMemo(
     () => [
-      sql({ dialect: MySQL, schema }),
+      sql({ dialect: dbType === "mariadb" ? MariaSQL : MySQL, schema }),
       ...(locale === "zh-CN"
         ? [
             EditorState.phrases.of({
@@ -155,14 +158,14 @@ export default function SqlEditor({
         ]),
       ),
     ],
-    [schema, locale],
+    [dbType, schema, locale],
   );
 
   function handleFormat() {
     if (!value.trim() || running) return;
     try {
       const formatted = format(value, {
-        language: "mysql",
+        language: dbType === "mariadb" ? "mariadb" : "mysql",
         keywordCase: "upper",
         dataTypeCase: "upper",
         tabWidth: 2,

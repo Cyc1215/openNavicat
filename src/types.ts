@@ -59,9 +59,12 @@ export interface UpdateProgress {
   total: number | null;
 }
 
+export type DbType = "mysql" | "mariadb";
+
 export interface SessionInfo {
   sessionId: string;
   serverVersion: string;
+  serverKind: DbType;
   databases: string[];
   currentDatabase: string | null;
 }
@@ -108,6 +111,7 @@ export interface IndexInfo {
 export type SslMode = "preferred" | "disabled" | "required";
 
 export interface ConnectParams {
+  dbType: DbType;
   host: string;
   port: number;
   user: string;

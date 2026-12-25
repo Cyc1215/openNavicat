@@ -104,8 +104,15 @@ export default function ConnectionInfo({
             <h2>{profile.name}</h2>
             <span className="conn-info-subtitle">
               {session
-                ? t("connInfo.dbVersionSubtitle", { version: session.serverVersion })
-                : t("connInfo.defaultSubtitle")}
+                ? t("connInfo.dbVersionSubtitle", {
+                    version:
+                      session.serverKind === "mariadb"
+                        ? session.serverVersion
+                        : `MySQL ${session.serverVersion}`,
+                  })
+                : profile.dbType === "mariadb"
+                  ? t("connInfo.mariadbSubtitle")
+                  : t("connInfo.mysqlSubtitle")}
             </span>
           </div>
         </div>
@@ -158,6 +165,8 @@ export default function ConnectionInfo({
 
         <h3 className="conn-section-title">{t("connInfo.configSection")}</h3>
         <dl className="conn-info-grid">
+          <dt>{t("connInfo.dbType")}</dt>
+          <dd>{profile.dbType === "mariadb" ? "MariaDB" : "MySQL"}</dd>
           <dt>{t("connInfo.name")}</dt>
           <dd>{profile.name}</dd>
           <dt>{t("connInfo.host")}</dt>

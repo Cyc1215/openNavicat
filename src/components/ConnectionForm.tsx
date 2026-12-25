@@ -2,17 +2,19 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, toDbError } from "../api";
 import { newProfileId, toConnectParams } from "../connections";
 import { useI18n } from "../i18n";
-import type { ConnectionProfile, DbError, SslMode } from "../types";
+import type { ConnectionProfile, DbError, DbType, SslMode } from "../types";
 
 interface Props {
   initial: ConnectionProfile | null;
+  defaultDbType?: DbType;
   onClose: () => void;
   onSubmit: (profile: ConnectionProfile) => Promise<void>;
 }
 
-export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
+export default function ConnectionForm({ initial, defaultDbType = "mysql", onClose, onSubmit }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<"general" | "ssl">("general");
+  const [dbType, setDbType] = useState<DbType>(initial?.dbType ?? defaultDbType);
   const [name, setName] = useState(initial?.name ?? "");
   const [host, setHost] = useState(initial?.host ?? "localhost");
   const [port, setPort] = useState(String(initial?.port ?? 3306));
@@ -52,6 +54,7 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
     }
     return {
       id: initial?.id ?? newProfileId(),
+      dbType: initial ? initial.dbType : dbType,
       name: name.trim() || host.trim(),
       host: host.trim(),
       port: portNumber,
@@ -99,7 +102,15 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
     <div className="modal-backdrop">
       <form className="conn-modal" onSubmit={handleSubmit}>
         <div className="modal-title">
-          <span>{initial ? t("connForm.titleEdit") : t("connForm.titleNew")}</span>
+          <span>
+            {initial
+              ? dbType === "mariadb"
+                ? t("connForm.titleEditMariadb")
+                : t("connForm.titleEdit")
+              : dbType === "mariadb"
+                ? t("connForm.titleNewMariadb")
+                : t("connForm.titleNew")}
+          </span>
           <button type="button" className="modal-x" onClick={onClose} disabled={busy !== null} aria-label={t("common.close")}>
             ×
           </button>
@@ -120,9 +131,19 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
               <div className="conn-illustration" aria-hidden="true">
                 <span className="navicat-mark">N</span>
                 <span className="conn-line" />
-                <span className="db-cylinder" />
+                <span className={`db-cylinder${dbType === "mariadb" ? " mariadb" : ""}`} />
               </div>
               <div className="form-grid">
+                <label htmlFor="conn-db-type">{t("connForm.dbType")}</label>
+                <select
+                  id="conn-db-type"
+                  value={dbType}
+                  disabled={initial !== null}
+                  onChange={(e) => setDbType(e.target.value as DbType)}
+                >
+                  <option value="mysql">MySQL</option>
+                  <option value="mariadb">MariaDB</option>
+                </select>
                 <label htmlFor="conn-name">{t("connForm.name")}</label>
                 <input
                   id="conn-name"

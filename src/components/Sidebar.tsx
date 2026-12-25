@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { useI18n } from "../i18n";
-import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "../types";
+import type { ConnectionProfile, DbError, DbType, SessionInfo, TableInfo } from "../types";
 
 const SYSTEM_DBS = new Set(["information_schema", "mysql", "performance_schema", "sys"]);
 
@@ -37,7 +37,7 @@ interface Props {
   trees: Record<string, ConnectionTreeState>;
   activeTable: { connectionId: string; database: string; table: string } | null;
   activeDatabase: { connectionId: string; database: string } | null;
-  onNewConnection: () => void;
+  onNewConnection: (dbType?: DbType) => void;
   onSelectConnection: (profileId: string) => void;
   onOpenConnection: (profile: ConnectionProfile) => void;
   onToggleConnection: (profile: ConnectionProfile) => void;
@@ -99,10 +99,20 @@ function Arrow({ expanded, onClick }: { expanded: boolean; onClick?: (event: Mou
   );
 }
 
-function DbIcon({ connected = false, expanded = false }: { connected?: boolean; expanded?: boolean }) {
+function DbIcon({
+  connected = false,
+  expanded = false,
+  dbType,
+}: {
+  connected?: boolean;
+  expanded?: boolean;
+  dbType?: DbType;
+}) {
   return (
     <svg
-      className={`tree-icon db-icon${connected ? " connected" : ""}${expanded ? " expanded" : ""}`}
+      className={`tree-icon db-icon${connected ? " connected" : ""}${expanded ? " expanded" : ""}${
+        dbType === "mariadb" ? " mariadb" : ""
+      }`}
       viewBox="0 0 16 16"
       aria-hidden="true"
     >
@@ -309,7 +319,7 @@ export default function Sidebar({
             <div className="conn-node" key={profile.id}>
               <div
                 className={`tree-row conn-row${connMenuActive ? " context-active" : ""}`}
-                title={`${profile.name} (${profile.user}@${profile.host}:${profile.port})`}
+                title={`${profile.name} [${profile.dbType === "mariadb" ? "MariaDB" : "MySQL"}] (${profile.user}@${profile.host}:${profile.port})`}
                 onClick={() => onSelectConnection(profile.id)}
                 onDoubleClick={() => onOpenConnection(profile)}
                 onContextMenu={(e) => openContextMenu(e, profile)}
@@ -324,7 +334,7 @@ export default function Sidebar({
                 >
                   <Arrow expanded={tree.expanded} />
                 </button>
-                <DbIcon connected={Boolean(session)} />
+                <DbIcon connected={Boolean(session)} dbType={session?.serverKind ?? profile.dbType} />
                 <span className={`conn-label${session ? " online" : ""}`}>{profile.name}</span>
                 {tree.connecting ? (
                   <span className="tree-hint">{t("common.connecting")}</span>
@@ -464,9 +474,14 @@ export default function Sidebar({
         {profiles.length === 0 && (
           <div className="sidebar-empty">
             <p>{t("sidebar.noSavedConnections")}</p>
-            <button className="primary" onClick={onNewConnection}>
-              {t("sidebar.newMysqlConn")}
-            </button>
+            <div className="sidebar-empty-actions">
+              <button className="primary" onClick={() => onNewConnection("mysql")}>
+                {t("sidebar.newMysqlConn")}
+              </button>
+              <button className="secondary-button" onClick={() => onNewConnection("mariadb")}>
+                {t("sidebar.newMariadbConn")}
+              </button>
+            </div>
           </div>
         )}
         {profiles.length > 0 && visibleProfiles.length === 0 && (

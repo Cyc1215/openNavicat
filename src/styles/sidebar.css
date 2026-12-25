@@ -107,6 +107,16 @@
   color: var(--status-online);
 }
 
+.conn-row .db-icon.mariadb {
+  color: var(--status-mariadb-online);
+  opacity: 0.72;
+}
+
+.conn-row .db-icon.mariadb.connected {
+  color: var(--status-mariadb-online);
+  opacity: 1;
+}
+
 .db-row .db-icon {
   color: var(--icon-db-muted);
 }
@@ -215,6 +225,12 @@
 
 .sidebar-empty p {
   margin: 0 0 14px;
+}
+
+.sidebar-empty-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .sidebar-search {

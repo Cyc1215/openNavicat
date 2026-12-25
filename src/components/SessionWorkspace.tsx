@@ -18,6 +18,7 @@ import type {
   AiSettings,
   ColumnInfo,
   DbError,
+  DbType,
   FilterCondition,
   FilterOp,
   IndexInfo,
@@ -58,6 +59,7 @@ type TabItem =
 export interface ConnectedSessionEntry {
   profileId: string;
   name: string;
+  dbType: DbType;
   session: SessionInfo;
   selectedDatabase: string;
   refreshToken: number;
@@ -1067,6 +1069,7 @@ export default function SessionWorkspace({
           >
             {tab.kind === "sql" ? (
               <SqlTabPane
+                dbType={entry.dbType}
                 sessionId={entry.session.sessionId}
                 initialSql={tab.initialSql}
                 database={tab.database}
@@ -1156,6 +1159,7 @@ export default function SessionWorkspace({
 }
 
 function SqlTabPane({
+  dbType,
   sessionId,
   initialSql,
   database,
@@ -1168,6 +1172,7 @@ function SqlTabPane({
   aiSettings,
   onOpenAiSettings,
 }: {
+  dbType: DbType;
   sessionId: string;
   initialSql: string;
   database: string;
@@ -1426,6 +1431,7 @@ function SqlTabPane({
       <div className="sql-pane-layout">
         <div className="sql-pane-main">
           <SqlEditor
+            dbType={dbType}
             value={sql}
             running={sqlLoad.status === "loading"}
             connections={connections}

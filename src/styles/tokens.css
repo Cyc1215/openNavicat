@@ -129,6 +129,9 @@
   --illus-cylinder-band: #4a4e55;
   --menu-dot-top: #8fd0ff;
   --menu-dot-bottom: #3c8fe0;
+  --menu-dot-mariadb-top: #5de0cf;
+  --menu-dot-mariadb-bottom: #0f9d8c;
+  --status-mariadb-online: #2fd1bd;
 
   color: var(--text);
   background-color: var(--bg);
@@ -235,6 +238,7 @@ html[data-theme="light"] {
 
   /* Domain icons */
   --status-online: #2ea043;
+  --status-mariadb-online: #0d9488;
   --status-connecting: #b7791f;
   --icon-db: #7a818c;
   --icon-db-muted: #8a919c;
