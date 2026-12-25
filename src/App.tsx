@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api, toDbError } from "./api";
 import { loadProfiles, persistProfiles, toConnectParams } from "./connections";
+import { useI18n } from "./i18n";
 import ConnectionForm from "./components/ConnectionForm";
 import ConnectionInfo from "./components/ConnectionInfo";
 import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
@@ -33,6 +34,7 @@ function pickDefaultDatabase(databases: string[]): string {
 }
 
 export default function App() {
+  const { t } = useI18n();
   const [profiles, setProfiles] = useState<ConnectionProfile[]>(loadProfiles);
   const [trees, setTrees] = useState<Record<string, ConnectionTreeState>>({});
   const [activeConnectionId, setActiveConnectionId] = useState<string | null>(null);
@@ -329,7 +331,7 @@ export default function App() {
   function handleDelete(profileId: string) {
     const profile = profilesRef.current.find((item) => item.id === profileId);
     if (!profile) return;
-    if (!window.confirm(`确定删除连接“${profile.name}”吗？`)) return;
+    if (!window.confirm(t("app.confirmDeleteConnection", { name: profile.name }))) return;
     const session = treesRef.current[profileId]?.session;
     if (session) void api.disconnect(session.sessionId).catch(() => undefined);
 
@@ -505,7 +507,7 @@ export default function App() {
           return prev;
         });
       } catch (reason) {
-        window.alert(`刷新数据库列表失败：${toDbError(reason).message}`);
+        window.alert(t("app.alertRefreshDatabasesFailed", { message: toDbError(reason).message }));
       }
     },
     [patchTree],
@@ -649,7 +651,7 @@ export default function App() {
               <path d="M16 17.5h3M17.5 16v3" className="badge-plus" />
             </svg>
             <span className="ribbon-label">
-              连接 <span className="caret">▾</span>
+              {t("app.ribbon.connect")} <span className="caret">▾</span>
             </span>
           </button>
           {connectMenuOpen && (
@@ -666,12 +668,16 @@ export default function App() {
           )}
         </div>
 
-        <button className="ribbon-button" onClick={handleNewQuery} title={activeSession ? "新建 SQL 查询" : "请先连接数据库"}>
+        <button
+          className="ribbon-button"
+          onClick={handleNewQuery}
+          title={activeSession ? t("app.ribbon.newQueryTitle") : t("app.ribbon.newQueryDisabledTitle")}
+        >
           <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M15.8 5.2a2.6 2.6 0 0 0-4.4 1.6L9.8 17.4a2.6 2.6 0 0 1-2.6 2.2 2 2 0 0 1-1.3-.5" />
             <path d="M7.8 11.4h6.8" />
           </svg>
-          <span className="ribbon-label">新建查询</span>
+          <span className="ribbon-label">{t("app.ribbon.newQuery")}</span>
         </button>
 
         <button
@@ -685,26 +691,26 @@ export default function App() {
               [activeConnectionId]: (prev[activeConnectionId] ?? 0) + 1,
             }));
           }}
-          title="刷新当前库的表和数据"
+          title={t("app.ribbon.refreshTitle")}
         >
           <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19 12a7 7 0 1 1-2.05-4.95L19 9.1" />
             <path d="M19 4.7v4.4h-4.4" />
           </svg>
-          <span className="ribbon-label">刷新</span>
+          <span className="ribbon-label">{t("app.ribbon.refresh")}</span>
         </button>
 
         <div className="connect-menu-wrap" ref={toolsMenuRef}>
           <button
             className={`ribbon-button${toolsMenuOpen ? " active" : ""}`}
-            title={profiles.length === 0 ? "请先新建连接" : "结构同步等工具"}
+            title={profiles.length === 0 ? t("app.ribbon.toolsDisabledTitle") : t("app.ribbon.toolsTitle")}
             onClick={() => setToolsMenuOpen((open) => !open)}
           >
             <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M15.3 6.2a4.3 4.3 0 0 0-5.4 5.4l-5.1 5.1a1.6 1.6 0 1 0 2.3 2.3l5.1-5.1a4.3 4.3 0 0 0 5.4-5.4L15 11.1l-2.1-2.1z" />
             </svg>
             <span className="ribbon-label">
-              工具 <span className="caret">▾</span>
+              {t("app.ribbon.tools")} <span className="caret">▾</span>
             </span>
           </button>
           {toolsMenuOpen && (
@@ -721,7 +727,7 @@ export default function App() {
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.6 2.6-2.4-2.4z" />
                 </svg>
-                结构同步...
+                {t("app.ribbon.structureSync")}
               </button>
             </div>
           )}
@@ -735,7 +741,7 @@ export default function App() {
             setSettingsTab("general");
             setSettingsOpen(true);
           }}
-          title="外观、字体与 AI 设置"
+          title={t("app.ribbon.settingsTitle")}
         >
           <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
             <g transform="translate(12 12) scale(0.76) translate(-12 -12)" strokeWidth="2.1">
@@ -743,7 +749,7 @@ export default function App() {
               <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.6.65 1 1.26 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z" />
             </g>
           </svg>
-          <span className="ribbon-label">设置</span>
+          <span className="ribbon-label">{t("app.ribbon.settings")}</span>
         </button>
 
         <div className="connect-menu-wrap" ref={helpMenuRef}>
@@ -757,7 +763,7 @@ export default function App() {
               <path d="M12 16.4h.01" />
             </svg>
             <span className="ribbon-label">
-              帮助 <span className="caret">▾</span>
+              {t("app.ribbon.help")} <span className="caret">▾</span>
             </span>
           </button>
           {helpMenuOpen && (
@@ -769,7 +775,7 @@ export default function App() {
                   setUpdateOpen(true);
                 }}
               >
-                检查更新...
+                {t("app.ribbon.checkUpdate")}
               </button>
               <button
                 onClick={() => {
@@ -777,7 +783,7 @@ export default function App() {
                   setAboutOpen(true);
                 }}
               >
-                关于
+                {t("app.ribbon.about")}
               </button>
             </div>
           )}
@@ -795,15 +801,15 @@ export default function App() {
               {activeProfile.user}@{activeProfile.host}:{activeProfile.port}
             </span>
             <button className="ghost" onClick={() => setShowConnectionInfo(true)}>
-              信息
+              {t("app.ribbon.info")}
             </button>
             <button className="ghost" onClick={() => void handleDisconnect(activeProfile.id)}>
-              断开
+              {t("app.ribbon.disconnect")}
             </button>
           </div>
         ) : (
           <div className="active-target muted">
-            <span className="active-target-hint">支持同时连接多个 MySQL / MariaDB 实例</span>
+            <span className="active-target-hint">{t("app.ribbon.multiHint")}</span>
           </div>
         )}
       </header>
@@ -881,7 +887,7 @@ export default function App() {
           className="sidebar-splitter"
           role="separator"
           aria-orientation="vertical"
-          title="拖拽调整侧边栏宽度（双击恢复默认）"
+          title={t("app.splitter.sidebarTitle")}
           onPointerDown={startSidebarDrag}
           onDoubleClick={() => setSidebarWidth(280)}
         />
@@ -960,10 +966,8 @@ export default function App() {
         ) : !showWorkspace ? (
           <main className="welcome-pane">
             <div className="welcome-card">
-              <h2>开始使用 openNavicat</h2>
-              <p>
-                左侧可同时保存和展开多个 MySQL 连接。点击顶部“连接 → MySQL...”新建连接，或双击下方已保存的连接直接打开。
-              </p>
+              <h2>{t("app.welcome.title")}</h2>
+              <p>{t("app.welcome.desc")}</p>
               {profiles.length > 0 && (
                 <div className="quick-list">
                   {profiles.map((profile) => {
@@ -979,7 +983,7 @@ export default function App() {
                         </div>
                         <div className="quick-actions">
                           <button className="secondary-button" onClick={() => setModal({ initial: profile })}>
-                            编辑
+                            {t("common.edit")}
                           </button>
                           <button
                             className="primary"
@@ -992,7 +996,7 @@ export default function App() {
                               }
                             }}
                           >
-                            {online ? "切换" : "连接"}
+                            {online ? t("app.welcome.switch") : t("common.connect")}
                           </button>
                         </div>
                       </div>
@@ -1001,7 +1005,7 @@ export default function App() {
                 </div>
               )}
               <button className="primary" onClick={() => setModal({ initial: null })}>
-                + 新建 MySQL 连接
+                {t("app.welcome.newConnection")}
               </button>
             </div>
           </main>
@@ -1009,10 +1013,12 @@ export default function App() {
       </div>
 
       <footer className="statusbar">
-        <span>{connectedCount} 个连接已连接</span>
-        <span>{profiles.length} 个已保存连接</span>
-        {activeSession && <span>服务端版本：{activeSession.serverVersion}</span>}
-        {activeSession && activeSession.currentDatabase && <span>默认库：{activeSession.currentDatabase}</span>}
+        <span>{t("app.status.connectedCount", { count: connectedCount })}</span>
+        <span>{t("app.status.savedCount", { count: profiles.length })}</span>
+        {activeSession && <span>{t("app.status.serverVersion", { version: activeSession.serverVersion })}</span>}
+        {activeSession && activeSession.currentDatabase && (
+          <span>{t("app.status.defaultDb", { database: activeSession.currentDatabase })}</span>
+        )}
       </footer>
 
       {modal && (

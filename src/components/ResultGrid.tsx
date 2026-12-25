@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useI18n } from "../i18n";
 import type { Cell, ResultColumn } from "../types";
 
 const NUMERIC_TYPE =
@@ -237,6 +238,7 @@ export default function ResultGrid({
   primaryKeys,
   onRefresh,
 }: Props) {
+  const { t } = useI18n();
   const [selected, setSelected] = useState<{ row: number; column: number } | null>(null);
   const [selectedRows, setSelectedRows] = useState<Set<number>>(() => new Set());
   const [copied, setCopied] = useState(false);
@@ -371,7 +373,7 @@ export default function ResultGrid({
   const visibleRows = rows.slice(startIndex, startIndex + GRID_PAGE_SIZE);
 
   if (columns.length === 0) {
-    return <div className="empty-state">没有可显示的列</div>;
+    return <div className="empty-state">{t("grid.noColumns")}</div>;
   }
   const selectedCell = selected ? (rows[selected.row]?.[selected.column] ?? null) : null;
   const menuRow = menu ? rows[menu.row] : null;
@@ -416,27 +418,32 @@ export default function ResultGrid({
             })}
           </tbody>
         </table>
-        {rows.length === 0 && <div className="empty-state">0 行</div>}
+        {rows.length === 0 && <div className="empty-state">{t("grid.zeroRows")}</div>}
       </div>
       {rows.length > GRID_PAGE_SIZE && (
         <div className="grid-footer">
           <div className="pager">
-            <button disabled={currentPage === 0} onClick={() => setPage(0)} aria-label="第一页">
+            <button disabled={currentPage === 0} onClick={() => setPage(0)} aria-label={t("common.firstPage")}>
               «
             </button>
             <button disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-              上一页
+              {t("common.previousPage")}
             </button>
             <span>
-              第 {currentPage + 1} / {pageCount} 页（每页 {GRID_PAGE_SIZE} 行，共 {rows.length} 行）
+              {t("grid.pageSummary", {
+                page: currentPage + 1,
+                pages: pageCount,
+                pageSize: GRID_PAGE_SIZE,
+                total: rows.length,
+              })}
             </span>
             <button disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>
-              下一页
+              {t("common.nextPage")}
             </button>
             <button
               disabled={currentPage + 1 >= pageCount}
               onClick={() => setPage(pageCount - 1)}
-              aria-label="最后一页"
+              aria-label={t("common.lastPage")}
             >
               »
             </button>
@@ -461,9 +468,9 @@ export default function ResultGrid({
                   });
                 }}
               >
-                {copied ? "已复制" : "复制"}
+                {copied ? t("common.copied") : t("common.copy")}
               </button>
-              <button type="button" aria-label="关闭预览" onClick={() => setSelected(null)}>
+              <button type="button" aria-label={t("grid.closePreview")} onClick={() => setSelected(null)}>
                 ×
               </button>
             </div>
@@ -498,20 +505,20 @@ export default function ResultGrid({
               onClick={() => {
                 const text = menu.selectedText;
                 setMenu(null);
-                void writeClipboardText(text).then(() => showToast("已复制选中文本"));
+                void writeClipboardText(text).then(() => showToast(t("grid.copiedSelected")));
               }}
             >
-              复制选中文本
+              {t("grid.copySelected")}
             </button>
           )}
           <button
             onClick={() => {
               const text = menuCell === null ? "NULL" : String(menuCell);
               setMenu(null);
-              void writeClipboardText(text).then(() => showToast("已复制单元格值"));
+              void writeClipboardText(text).then(() => showToast(t("grid.copiedCell")));
             }}
           >
-            复制单元格值
+            {t("grid.copyCell")}
           </button>
           <div className="menu-divider" />
           <button
@@ -523,13 +530,15 @@ export default function ResultGrid({
               void writeClipboardText(sqlText).then(() =>
                 showToast(
                   menuRowCount > 1
-                    ? `已复制 ${menuRowCount} 条 INSERT 语句`
-                    : "已复制为 INSERT 语句",
+                    ? t("grid.copiedInsertMulti", { count: menuRowCount })
+                    : t("grid.copiedInsert"),
                 ),
               );
             }}
           >
-            {menuRowCount > 1 ? `复制为 INSERT 语句（${menuRowCount} 行）` : "复制为 INSERT 语句"}
+            {menuRowCount > 1
+              ? t("grid.copyInsertMulti", { count: menuRowCount })
+              : t("grid.copyInsert")}
           </button>
           <button
             onClick={() => {
@@ -540,13 +549,15 @@ export default function ResultGrid({
               void writeClipboardText(sqlText).then(() =>
                 showToast(
                   menuRowCount > 1
-                    ? `已复制 ${menuRowCount} 条 UPDATE 语句`
-                    : "已复制为 UPDATE 语句",
+                    ? t("grid.copiedUpdateMulti", { count: menuRowCount })
+                    : t("grid.copiedUpdate"),
                 ),
               );
             }}
           >
-            {menuRowCount > 1 ? `复制为 UPDATE 语句（${menuRowCount} 行）` : "复制为 UPDATE 语句"}
+            {menuRowCount > 1
+              ? t("grid.copyUpdateMulti", { count: menuRowCount })
+              : t("grid.copyUpdate")}
           </button>
           {onRefresh && (
             <>
@@ -557,7 +568,7 @@ export default function ResultGrid({
                   onRefresh();
                 }}
               >
-                刷新
+                {t("common.refresh")}
               </button>
             </>
           )}

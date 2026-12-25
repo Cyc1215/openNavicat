@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, toDbError } from "../api";
+import { useI18n } from "../i18n";
 import type { UpdateCheckOutcome } from "../types";
 
 type Source = "auto" | "gitee" | "github";
@@ -21,6 +22,7 @@ export default function UpdateModal({
   initialResult?: UpdateCheckOutcome | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [source, setSource] = useState<Source>(
     initialResult?.source === "gitee" || initialResult?.source === "github"
       ? initialResult.source
@@ -98,29 +100,29 @@ export default function UpdateModal({
     >
       <div className="conn-modal update-modal">
         <div className="modal-title">
-          <span>检查更新</span>
-          <button type="button" className="modal-x" disabled={downloading} onClick={onClose} aria-label="关闭">
+          <span>{t("update.title")}</span>
+          <button type="button" className="modal-x" disabled={downloading} onClick={onClose} aria-label={t("common.close")}>
             ×
           </button>
         </div>
 
         <div className="modal-body update-body">
           <div className="update-source-row">
-            <span>更新源</span>
+            <span>{t("update.source")}</span>
             <select
               className="editor-select"
               value={source}
               disabled={downloading}
               onChange={(e) => handleSourceChange(e.target.value as Source)}
             >
-              <option value="auto">自动（选择最快源）</option>
-              <option value="gitee">Gitee（国内）</option>
-              <option value="github">GitHub</option>
+              <option value="auto">{t("update.sourceAuto")}</option>
+              <option value="gitee">{t("update.sourceGitee")}</option>
+              <option value="github">{t("update.sourceGitHub")}</option>
             </select>
           </div>
 
           <div className="update-content">
-            {checking && <div className="status-line">正在检查更新…</div>}
+            {checking && <div className="status-line">{t("update.checking")}</div>}
 
             {!checking && error && (
               <div className="error-box">
@@ -130,16 +132,23 @@ export default function UpdateModal({
 
             {!checking && !error && result && !result.available && (
               <div className="update-uptodate">
-                当前已是最新版本（v{result.currentVersion}）
-                <span className="muted">检查源：{sourceLabel(result.source)}</span>
+                {t("update.upToDate", { version: result.currentVersion })}
+                <span className="muted">
+                  {t("update.checkedSource", { source: sourceLabel(result.source) })}
+                </span>
               </div>
             )}
 
             {!checking && result?.available && !downloading && (
               <div>
                 <div className="update-new-title">
-                  发现新版本 v{result.version}
-                  <span className="muted">（当前 v{result.currentVersion} · 来源 {sourceLabel(result.source)}）</span>
+                  {t("update.newVersion", { version: result.version ?? "" })}
+                  <span className="muted">
+                    {t("update.newVersionMeta", {
+                      current: result.currentVersion,
+                      source: sourceLabel(result.source),
+                    })}
+                  </span>
                 </div>
                 {result.notes && <pre className="update-notes">{result.notes}</pre>}
               </div>
@@ -155,10 +164,10 @@ export default function UpdateModal({
                 </div>
                 <div className="muted">
                   {percent !== null
-                    ? `正在下载更新包… ${percent}%`
-                    : `正在下载更新包… ${formatMb(progress?.downloaded ?? 0)}`}
+                    ? t("update.downloadingPercent", { percent })
+                    : t("update.downloadingSize", { size: formatMb(progress?.downloaded ?? 0) })}
                 </div>
-                <div className="muted update-restart-hint">下载完成后将自动安装并重启软件，请勿关闭电脑</div>
+                <div className="muted update-restart-hint">{t("update.restartHint")}</div>
               </div>
             )}
           </div>
@@ -168,16 +177,16 @@ export default function UpdateModal({
           <div />
           <div className="footer-right">
             <button type="button" className="ghost" disabled={downloading} onClick={onClose}>
-              关闭
+              {t("common.close")}
             </button>
             {!downloading && !checking && (error || !result?.available) && (
               <button type="button" className="ghost" onClick={() => void runCheck(source)}>
-                重新检查
+                {t("update.recheck")}
               </button>
             )}
             {!downloading && !checking && result?.available && (
               <button type="button" className="primary" onClick={handleInstall}>
-                立即更新
+                {t("update.installNow")}
               </button>
             )}
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, toDbError } from "../api";
 import { newProfileId, toConnectParams } from "../connections";
+import { useI18n } from "../i18n";
 import type { ConnectionProfile, DbError, SslMode } from "../types";
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<"general" | "ssl">("general");
   const [name, setName] = useState(initial?.name ?? "");
   const [host, setHost] = useState(initial?.host ?? "localhost");
@@ -34,17 +36,17 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
   function buildProfile(): ConnectionProfile | null {
     const portNumber = Number(port);
     if (!host.trim()) {
-      setError({ message: "请填写主机", code: null });
+      setError({ message: t("connForm.errorHostRequired"), code: null });
       setTab("general");
       return null;
     }
     if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
-      setError({ message: "端口必须是 1 到 65535 之间的整数", code: null });
+      setError({ message: t("connForm.errorPortInvalid"), code: null });
       setTab("general");
       return null;
     }
     if (!user.trim()) {
-      setError({ message: "请填写用户名", code: null });
+      setError({ message: t("connForm.errorUserRequired"), code: null });
       setTab("general");
       return null;
     }
@@ -97,18 +99,18 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
     <div className="modal-backdrop">
       <form className="conn-modal" onSubmit={handleSubmit}>
         <div className="modal-title">
-          <span>{initial ? "编辑连接 (MySQL)" : "新建连接 (MySQL)"}</span>
-          <button type="button" className="modal-x" onClick={onClose} disabled={busy !== null} aria-label="关闭">
+          <span>{initial ? t("connForm.titleEdit") : t("connForm.titleNew")}</span>
+          <button type="button" className="modal-x" onClick={onClose} disabled={busy !== null} aria-label={t("common.close")}>
             ×
           </button>
         </div>
 
         <div className="modal-tabs">
           <button type="button" className={tab === "general" ? "active" : ""} onClick={() => setTab("general")}>
-            常规
+            {t("connForm.tab.general")}
           </button>
           <button type="button" className={tab === "ssl" ? "active" : ""} onClick={() => setTab("ssl")}>
-            SSL
+            {t("connForm.tab.ssl")}
           </button>
         </div>
 
@@ -121,21 +123,21 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
                 <span className="db-cylinder" />
               </div>
               <div className="form-grid">
-                <label htmlFor="conn-name">连接名:</label>
+                <label htmlFor="conn-name">{t("connForm.name")}</label>
                 <input
                   id="conn-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder={host || "默认使用主机名"}
+                  placeholder={host || t("connForm.namePlaceholder")}
                   autoFocus
                 />
-                <label htmlFor="conn-host">主机:</label>
+                <label htmlFor="conn-host">{t("connForm.host")}</label>
                 <input id="conn-host" value={host} onChange={(e) => setHost(e.target.value)} />
-                <label htmlFor="conn-port">端口:</label>
+                <label htmlFor="conn-port">{t("connForm.port")}</label>
                 <input id="conn-port" className="port-input" value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" />
-                <label htmlFor="conn-user">用户名:</label>
+                <label htmlFor="conn-user">{t("connForm.user")}</label>
                 <input id="conn-user" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" />
-                <label htmlFor="conn-password">密码:</label>
+                <label htmlFor="conn-password">{t("connForm.password")}</label>
                 <div className="password-field">
                   <input
                     id="conn-password"
@@ -150,29 +152,29 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
                       checked={savePassword}
                       onChange={(e) => setSavePassword(e.target.checked)}
                     />
-                    保存密码
+                    {t("connForm.savePassword")}
                   </label>
                 </div>
                 <label htmlFor="conn-database">
-                  数据库 <span className="optional">(可选)</span>:
+                  {t("connForm.database")} <span className="optional">{t("connForm.optional")}</span>:
                 </label>
                 <input
                   id="conn-database"
                   value={database}
                   onChange={(e) => setDatabase(e.target.value)}
-                  placeholder="留空则显示所有有权限的数据库"
+                  placeholder={t("connForm.databasePlaceholder")}
                 />
               </div>
             </>
           ) : (
             <div className="ssl-panel">
-              <label htmlFor="conn-ssl">SSL 模式</label>
+              <label htmlFor="conn-ssl">{t("connForm.sslMode")}</label>
               <select id="conn-ssl" value={sslMode} onChange={(e) => setSslMode(e.target.value as SslMode)}>
-                <option value="preferred">优先使用 SSL（服务器支持时启用）</option>
-                <option value="disabled">禁用 SSL</option>
-                <option value="required">必须使用 SSL</option>
+                <option value="preferred">{t("connForm.sslPreferred")}</option>
+                <option value="disabled">{t("connForm.sslDisabled")}</option>
+                <option value="required">{t("connForm.sslRequired")}</option>
               </select>
-              <p>本地开发环境通常选择“优先使用 SSL”或“禁用 SSL”。</p>
+              <p>{t("connForm.sslHint")}</p>
             </div>
           )}
 
@@ -187,14 +189,14 @@ export default function ConnectionForm({ initial, onClose, onSubmit }: Props) {
 
         <div className="modal-footer">
           <button type="button" className="secondary-button test-button" onClick={handleTest} disabled={busy !== null}>
-            {busy === "test" ? "测试中…" : "测试连接"}
+            {busy === "test" ? t("connForm.testing") : t("connForm.test")}
           </button>
           <div className="footer-right">
             <button type="submit" className="primary" disabled={busy !== null}>
-              {busy === "save" ? "连接中…" : "确定"}
+              {busy === "save" ? t("connForm.connecting") : t("common.ok")}
             </button>
             <button type="button" className="secondary-button" onClick={onClose} disabled={busy !== null}>
-              取消
+              {t("common.cancel")}
             </button>
           </div>
         </div>

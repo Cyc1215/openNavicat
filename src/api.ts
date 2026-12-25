@@ -202,4 +202,6 @@ export const api = {
 
   aiTestConnection: (config: AiConfig) =>
     invoke<string>("ai_test_connection", { config }),
+
+  setLocale: (locale: string) => invoke<void>("set_locale", { locale }),
 };

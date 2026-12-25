@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, toDbError } from "../api";
+import { useI18n } from "../i18n";
 import type { CharsetInfo, DbError } from "../types";
 
 function quoteIdent(name: string): string {
@@ -21,6 +22,7 @@ export default function DatabaseModal({
   onClose,
   onSuccess,
 }: Props) {
+  const { t } = useI18n();
   const [name, setName] = useState(initialDatabase);
   const [charsets, setCharsets] = useState<CharsetInfo[]>([]);
   const [charset, setCharset] = useState(mode === "create" ? "utf8mb4" : "");
@@ -87,12 +89,12 @@ export default function DatabaseModal({
 
   const sqlPreview = useMemo(() => {
     const trimmedName = name.trim();
-    const target = trimmedName ? quoteIdent(trimmedName) : "<数据库名>";
+    const target = trimmedName ? quoteIdent(trimmedName) : t("dbModal.placeholderName");
     const parts = [mode === "create" ? `CREATE DATABASE ${target}` : `ALTER DATABASE ${target}`];
     if (charset) parts.push(`CHARACTER SET ${charset}`);
     if (collation) parts.push(`COLLATE ${collation}`);
     return `${parts.join(" ")};`;
-  }, [mode, name, charset, collation]);
+  }, [mode, name, charset, collation, t]);
 
   function handleCharsetChange(nextCharset: string) {
     setCharset(nextCharset);
@@ -105,11 +107,11 @@ export default function DatabaseModal({
     if (submitting) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError({ message: "请填写数据库名", code: null });
+      setError({ message: t("dbModal.errorNameRequired"), code: null });
       return;
     }
     if (mode === "edit" && !charset && !collation) {
-      setError({ message: "请至少选择字符集或排序规则", code: null });
+      setError({ message: t("dbModal.errorCharsetOrCollation"), code: null });
       return;
     }
     setSubmitting(true);
@@ -144,13 +146,17 @@ export default function DatabaseModal({
     >
       <form className="conn-modal ops-modal" onSubmit={handleSubmit}>
         <div className="modal-title">
-          <span>{mode === "create" ? "新建数据库" : `编辑数据库 - ${initialDatabase}`}</span>
+          <span>
+            {mode === "create"
+              ? t("dbModal.titleCreate")
+              : t("dbModal.titleEdit", { database: initialDatabase })}
+          </span>
           <button
             type="button"
             className="modal-x"
             onClick={onClose}
             disabled={submitting}
-            aria-label="关闭"
+            aria-label={t("common.close")}
           >
             ×
           </button>
@@ -158,24 +164,24 @@ export default function DatabaseModal({
 
         <div className="modal-body ops-body">
           <div className="form-grid ops-form-grid">
-            <label htmlFor="db-name">数据库名</label>
+            <label htmlFor="db-name">{t("dbModal.name")}</label>
             <input
               id="db-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
               disabled={mode === "edit" || submitting}
               autoFocus={mode === "create"}
-              placeholder="例如：my_app"
+              placeholder={t("dbModal.namePlaceholder")}
             />
 
-            <label htmlFor="db-charset">字符集</label>
+            <label htmlFor="db-charset">{t("dbModal.charset")}</label>
             <select
               id="db-charset"
               value={charset}
               onChange={(event) => handleCharsetChange(event.target.value)}
               disabled={loading || submitting}
             >
-              <option value="">（默认）</option>
+              <option value="">{t("common.defaultOption")}</option>
               {charsets.map((item) => (
                 <option key={item.name} value={item.name}>
                   {item.name}
@@ -183,14 +189,14 @@ export default function DatabaseModal({
               ))}
             </select>
 
-            <label htmlFor="db-collation">排序规则</label>
+            <label htmlFor="db-collation">{t("dbModal.collation")}</label>
             <select
               id="db-collation"
               value={collation}
               onChange={(event) => setCollation(event.target.value)}
               disabled={loading || submitting || !currentCharset}
             >
-              <option value="">（默认）</option>
+              <option value="">{t("common.defaultOption")}</option>
               {(currentCharset?.collations ?? []).map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -200,7 +206,7 @@ export default function DatabaseModal({
           </div>
 
           <div className="ops-sql-block">
-            <div className="ops-sql-label">SQL 预览</div>
+            <div className="ops-sql-label">{t("common.sqlPreview")}</div>
             <pre className="ops-sql-preview">{sqlPreview}</pre>
           </div>
 
@@ -214,14 +220,22 @@ export default function DatabaseModal({
 
         <div className="modal-footer">
           <div className="muted ops-hint">
-            {loading ? "正在加载字符集…" : mode === "edit" ? "仅修改默认字符集和排序规则" : "DDL 执行后立即生效"}
+            {loading
+              ? t("dbModal.hintLoading")
+              : mode === "edit"
+                ? t("dbModal.hintEdit")
+                : t("dbModal.hintCreate")}
           </div>
           <div className="footer-right">
             <button type="button" className="secondary-button" onClick={onClose} disabled={submitting}>
-              取消
+              {t("common.cancel")}
             </button>
             <button type="submit" className="primary" disabled={!canSubmit}>
-              {submitting ? "执行中…" : mode === "create" ? "创建" : "保存"}
+              {submitting
+                ? t("common.executing")
+                : mode === "create"
+                  ? t("common.create")
+                  : t("common.save")}
             </button>
           </div>
         </div>

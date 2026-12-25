@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, toDbError } from "../api";
+import { useI18n } from "../i18n";
 import type {
   ExportProgress,
   ExportSummary,
@@ -15,8 +16,8 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatElapsed(ms: number): string {
-  return `${(ms / 1000).toFixed(2)} 秒`;
+function formatElapsed(ms: number, t: (key: "common.seconds", params: { value: string }) => string): string {
+  return t("common.seconds", { value: (ms / 1000).toFixed(2) });
 }
 
 function newTaskId(): string {
@@ -42,6 +43,7 @@ export default function SqlTransferModal({
   onClose,
   onImportFinished,
 }: Props) {
+  const { t } = useI18n();
   const [taskId] = useState(newTaskId);
 
   const [content, setContent] = useState<SqlDumpContent>("both");
@@ -164,13 +166,13 @@ export default function SqlTransferModal({
         if (e.target === e.currentTarget && !isBusy) onClose();
       }}
     >
-      <div className="conn-modal transfer-modal" role="dialog" aria-label="SQL 导入导出">
+      <div className="conn-modal transfer-modal" role="dialog" aria-label={t("transfer.ariaLabel")}>
         <div className="modal-title">
           <span>
-            {mode === "export" ? "转储 SQL 文件" : "运行 SQL 文件"} — {database}
+            {mode === "export" ? t("transfer.titleExport") : t("transfer.titleImport")} — {database}
             {table ? ` · ${table}` : ""}
           </span>
-          <button type="button" className="modal-x" onClick={onClose} disabled={isBusy} aria-label="关闭">
+          <button type="button" className="modal-x" onClick={onClose} disabled={isBusy} aria-label={t("common.close")}>
             ×
           </button>
         </div>
@@ -179,11 +181,15 @@ export default function SqlTransferModal({
           {mode === "export" ? (
             <>
               <div className="transfer-row">
-                <span className="transfer-label">范围</span>
-                <span>{table ? `数据表 ${table}` : `数据库 ${database} 下的全部表`}</span>
+                <span className="transfer-label">{t("transfer.scope")}</span>
+                <span>
+                  {table
+                    ? t("transfer.scopeTable", { table })
+                    : t("transfer.scopeDb", { database })}
+                </span>
               </div>
               <div className="transfer-row transfer-options">
-                <span className="transfer-label">内容</span>
+                <span className="transfer-label">{t("transfer.content")}</span>
                 <label>
                   <input
                     type="radio"
@@ -192,7 +198,7 @@ export default function SqlTransferModal({
                     disabled={exporting}
                     onChange={() => setContent("both")}
                   />
-                  结构和数据
+                  {t("transfer.contentBoth")}
                 </label>
                 <label>
                   <input
@@ -202,7 +208,7 @@ export default function SqlTransferModal({
                     disabled={exporting}
                     onChange={() => setContent("structure")}
                   />
-                  仅结构
+                  {t("transfer.contentStructure")}
                 </label>
                 <label>
                   <input
@@ -212,7 +218,7 @@ export default function SqlTransferModal({
                     disabled={exporting}
                     onChange={() => setContent("data")}
                   />
-                  仅数据
+                  {t("transfer.contentData")}
                 </label>
               </div>
               {content !== "data" && (
@@ -225,24 +231,33 @@ export default function SqlTransferModal({
                       disabled={exporting}
                       onChange={(e) => setDropIfExists(e.target.checked)}
                     />
-                    导出前先删除同名表（DROP TABLE IF EXISTS）
+                    {t("transfer.dropIfExists")}
                   </label>
                 </div>
               )}
 
               {exporting && exportProgress && (
                 <div className="transfer-progress">
-                  正在导出（{exportProgress.tablesDone}/{exportProgress.tablesTotal}）：{" "}
-                  {exportProgress.currentTable} · 已写入 {exportProgress.rows} 行
+                  {t("transfer.exportProgress", {
+                    done: exportProgress.tablesDone,
+                    total: exportProgress.tablesTotal,
+                    table: exportProgress.currentTable,
+                    rows: exportProgress.rows,
+                  })}
                 </div>
               )}
               {exportSummary && (
                 <div className="transfer-summary">
                   <div>
-                    {exportSummary.cancelled ? "已停止导出（部分文件）" : "导出完成"}：共{" "}
-                    {exportSummary.tables} 张表、{exportSummary.rows} 行，大小{" "}
-                    {formatBytes(exportSummary.bytes)}，耗时{" "}
-                    {formatElapsed(exportSummary.elapsedMs)}
+                    {t("transfer.exportSummary", {
+                      status: exportSummary.cancelled
+                        ? t("transfer.exportCancelled")
+                        : t("transfer.exportDone"),
+                      tables: exportSummary.tables,
+                      rows: exportSummary.rows,
+                      size: formatBytes(exportSummary.bytes),
+                      elapsed: formatElapsed(exportSummary.elapsedMs, t),
+                    })}
                   </div>
                   <div className="transfer-path mono" title={exportSummary.path}>
                     {exportSummary.path}
@@ -253,9 +268,9 @@ export default function SqlTransferModal({
           ) : (
             <>
               <div className="transfer-row transfer-file-row">
-                <span className="transfer-label">SQL 文件</span>
+                <span className="transfer-label">{t("transfer.sqlFile")}</span>
                 <div className="transfer-path mono" title={file?.path ?? ""}>
-                  {file ? `${file.path}（${formatBytes(file.size)}）` : "未选择文件"}
+                  {file ? `${file.path} (${formatBytes(file.size)})` : t("transfer.noFile")}
                 </div>
                 <button
                   type="button"
@@ -263,7 +278,7 @@ export default function SqlTransferModal({
                   onClick={handlePickFile}
                   disabled={isBusy}
                 >
-                  选择文件...
+                  {t("transfer.pickFile")}
                 </button>
               </div>
               <div className="transfer-row transfer-options">
@@ -275,7 +290,7 @@ export default function SqlTransferModal({
                     disabled={isBusy}
                     onChange={(e) => setContinueOnError(e.target.checked)}
                   />
-                  遇到错误继续执行
+                  {t("transfer.continueOnError")}
                 </label>
                 <label>
                   <input
@@ -284,15 +299,18 @@ export default function SqlTransferModal({
                     disabled={isBusy}
                     onChange={(e) => setIgnoreForeignKeys(e.target.checked)}
                   />
-                  忽略外键检查
+                  {t("transfer.ignoreForeignKeys")}
                 </label>
               </div>
 
               {importRunning && (
                 <div className="transfer-progress">
                   {importProgress
-                    ? `正在执行：已执行 ${importProgress.executed} 条，失败 ${importProgress.failed} 条`
-                    : "正在准备连接并解析 SQL…"}
+                    ? t("transfer.importProgress", {
+                        executed: importProgress.executed,
+                        failed: importProgress.failed,
+                      })
+                    : t("transfer.importPreparing")}
                   {importProgress && (
                     <div className="transfer-sql-preview mono">{importProgress.preview}</div>
                   )}
@@ -301,10 +319,15 @@ export default function SqlTransferModal({
               {importSummary && (
                 <div className="transfer-summary">
                   <div>
-                    {importSummary.cancelled ? "已手动停止" : "运行完成"}：执行{" "}
-                    {importSummary.executed} 条，成功 {importSummary.succeeded}，失败{" "}
-                    {importSummary.failed}，耗时{" "}
-                    {formatElapsed(importSummary.elapsedMs)}
+                    {t("transfer.importSummary", {
+                      status: importSummary.cancelled
+                        ? t("transfer.importCancelled")
+                        : t("transfer.importDone"),
+                      executed: importSummary.executed,
+                      succeeded: importSummary.succeeded,
+                      failed: importSummary.failed,
+                      elapsed: formatElapsed(importSummary.elapsedMs, t),
+                    })}
                   </div>
                   {importSummary.errors.length > 0 && (
                     <div className="transfer-errors">
@@ -314,7 +337,7 @@ export default function SqlTransferModal({
                         </div>
                       ))}
                       {importSummary.failed > importSummary.errors.length && (
-                        <div>（其余错误未全部列出）</div>
+                        <div>{t("transfer.moreErrors")}</div>
                       )}
                     </div>
                   )}
@@ -328,7 +351,7 @@ export default function SqlTransferModal({
 
         <div className="modal-footer">
           <button type="button" className="secondary-button" onClick={onClose} disabled={isBusy}>
-            关闭
+            {t("common.close")}
           </button>
           <div className="footer-right">
             {isBusy ? (
@@ -338,11 +361,11 @@ export default function SqlTransferModal({
                 disabled={cancelling}
                 onClick={handleStop}
               >
-                {cancelling ? "正在停止…" : "停止"}
+                {cancelling ? t("common.stopping") : t("common.stop")}
               </button>
             ) : mode === "export" ? (
               <button type="button" className="primary" onClick={handleExport}>
-                导出 SQL 文件...
+                {t("transfer.exportBtn")}
               </button>
             ) : (
               <button
@@ -351,7 +374,7 @@ export default function SqlTransferModal({
                 disabled={!file}
                 onClick={handleRunImport}
               >
-                开始运行
+                {t("transfer.runBtn")}
               </button>
             )}
           </div>

@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod db;
 pub mod error;
+pub mod i18n;
 pub mod updater;
 
 use db::{AppState, ConnectParams, QueryResult, SessionInfo, TablePage};
@@ -146,7 +147,7 @@ async fn open_structure_sync_window(app: tauri::AppHandle) -> Result<(), DbError
         "structure-sync",
         WebviewUrl::App("sync.html".into()),
     )
-    .title("结构同步 - openNavicat")
+    .title(i18n::tr("结构同步 - openNavicat", "Structure Sync - openNavicat"))
     .inner_size(1080.0, 640.0)
     .min_inner_size(880.0, 520.0)
     .center()
@@ -345,6 +346,11 @@ async fn duplicate_table(
 }
 
 #[tauri::command]
+fn set_locale(locale: String) {
+    i18n::set_locale(&locale);
+}
+
+#[tauri::command]
 fn show_main_window(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), DbError> {
     use tauri::Manager;
     window.maximize().map_err(|e| DbError::new(e.to_string()))?;
@@ -413,6 +419,7 @@ pub fn run() {
             drop_table,
             duplicate_table,
             show_main_window,
+            set_locale,
             updater::check_update,
             updater::install_update,
             ai::ai_chat_stream,

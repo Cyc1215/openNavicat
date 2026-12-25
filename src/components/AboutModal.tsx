@@ -1,6 +1,8 @@
 import { useEffect } from "react";
+import { useI18n } from "../i18n";
 
 export default function AboutModal({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -18,8 +20,8 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
     >
       <div className="conn-modal about-modal">
         <div className="modal-title">
-          <span>关于 openNavicat</span>
-          <button type="button" className="modal-x" onClick={onClose} aria-label="关闭">
+          <span>{t("about.title")}</span>
+          <button type="button" className="modal-x" onClick={onClose} aria-label={t("common.close")}>
             ×
           </button>
         </div>
@@ -27,14 +29,14 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
         <div className="modal-body about-body">
           <img className="about-logo" src="/logo.png" alt="" />
           <div className="about-name">openNavicat</div>
-          <div className="about-version">版本 0.1.4</div>
-          <div className="muted about-desc">MySQL / MariaDB 数据库管理工具</div>
+          <div className="about-version">{t("about.version")}</div>
+          <div className="muted about-desc">{t("about.desc")}</div>
         </div>
 
         <div className="modal-footer">
           <div className="footer-right" style={{ marginLeft: "auto" }}>
             <button type="button" className="primary" onClick={onClose}>
-              确定
+              {t("common.ok")}
             </button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, toDbError } from "../api";
-import { AI_SYSTEM_PROMPT } from "../ai/summarize";
+import { getAiSystemPrompt } from "../ai/summarize";
+import { useI18n } from "../i18n";
 import type { AiMessage, AiSettings } from "../types";
 
 export interface AiAnalysisTrigger {
@@ -70,6 +71,7 @@ function CodeBlock({
   code: string;
   onApplySql: (sql: string) => void;
 }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const isSql = lang.toLowerCase() === "sql";
 
@@ -92,14 +94,14 @@ function CodeBlock({
             <button
               type="button"
               className="ai-code-btn ai-code-apply"
-              title="将此 SQL 填入上方编辑器（不会自动执行）"
+              title={t("ai.drawer.applySqlTitle")}
               onClick={() => onApplySql(code)}
             >
-              填入编辑器
+              {t("ai.drawer.applySql")}
             </button>
           )}
           <button type="button" className="ai-code-btn" onClick={handleCopy}>
-            {copied ? "已复制" : "复制"}
+            {copied ? t("common.copied") : t("common.copy")}
           </button>
         </div>
       </div>
@@ -297,6 +299,7 @@ export default function AiDrawer({
   onOpenSettings,
   onClose,
 }: Props) {
+  const { t } = useI18n();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [contextLabel, setContextLabel] = useState<string>("");
   const [contextText, setContextText] = useState<string>("");
@@ -336,10 +339,10 @@ export default function AiDrawer({
     setStreaming(false);
     if (turnId !== null) {
       setTurns((prev) =>
-        prev.map((t) =>
-          t.id === turnId && !t.content && !t.error
-            ? { ...t, error: "已停止生成" }
-            : t,
+        prev.map((turn) =>
+          turn.id === turnId && !turn.content && !turn.error
+            ? { ...turn, error: t("ai.drawer.stopped") }
+            : turn,
         ),
       );
     }
@@ -454,14 +457,14 @@ export default function AiDrawer({
           id: assistantTurnId,
           role: "assistant",
           content: "",
-          error: "尚未配置 DeepSeek API Key，请先点击下方按钮前往设置。",
+          error: t("ai.drawer.noKeyError"),
         },
       ]);
       return;
     }
 
     const messages: AiMessage[] = [
-      { role: "system", content: AI_SYSTEM_PROMPT },
+      { role: "system", content: getAiSystemPrompt() },
       { role: "user", content: composedUserContent },
     ];
     void sendMessages(messages, assistantTurnId);
@@ -490,7 +493,7 @@ export default function AiDrawer({
     const assistantTurnId = nextTurnId.current++;
 
     const historyMessages: AiMessage[] = [
-      { role: "system", content: AI_SYSTEM_PROMPT },
+      { role: "system", content: getAiSystemPrompt() },
       ...turns
         .filter((t) => t.content.trim().length > 0 && !t.error)
         .map((t) => ({ role: t.role, content: t.content })),
@@ -513,10 +516,10 @@ export default function AiDrawer({
 
     if (!hasApiKey) {
       setTurns((prev) =>
-        prev.map((t) =>
-          t.id === assistantTurnId
-            ? { ...t, error: "尚未配置 DeepSeek API Key，请先前往设置 → AI 填写。" }
-            : t,
+        prev.map((turn) =>
+          turn.id === assistantTurnId
+            ? { ...turn, error: t("ai.drawer.noKeyFollowUpError") }
+            : turn,
         ),
       );
       return;
@@ -537,8 +540,8 @@ export default function AiDrawer({
       <div className="ai-drawer-header">
         <div className="ai-drawer-title">
           <span className="ai-spark">✦</span>
-          <span>AI 助手</span>
-          <span className="ai-exp-badge">实验性</span>
+          <span>{t("ai.drawer.title")}</span>
+          <span className="ai-exp-badge">{t("common.experimental")}</span>
           <span className="ai-model-badge" title={aiSettings.baseUrl}>
             {aiSettings.model}
           </span>
@@ -547,25 +550,25 @@ export default function AiDrawer({
           <button
             type="button"
             className="ai-icon-btn"
-            title="AI 设置"
+            title={t("ai.drawer.settingsTitle")}
             onClick={onOpenSettings}
           >
-            设置
+            {t("ai.drawer.settings")}
           </button>
           {turns.length > 0 && (
             <button
               type="button"
               className="ai-icon-btn"
-              title="清空对话"
+              title={t("ai.drawer.clearTitle")}
               onClick={handleClear}
             >
-              清空
+              {t("common.clear")}
             </button>
           )}
           <button
             type="button"
             className="modal-x ai-close-btn"
-            aria-label="关闭 AI 面板"
+            aria-label={t("ai.drawer.closeAria")}
             onClick={onClose}
           >
             ×
@@ -579,18 +582,18 @@ export default function AiDrawer({
           className="ai-chip"
           disabled={!hasSummary || streaming}
           onClick={() => onQuickAction("summary")}
-          title="分析 SQL 执行摘要"
+          title={t("ai.drawer.quickSummaryTitle")}
         >
-          分析摘要
+          {t("ai.drawer.quickSummary")}
         </button>
         <button
           type="button"
           className="ai-chip"
           disabled={!hasResult || streaming}
           onClick={() => onQuickAction("result")}
-          title="分析查询结果集"
+          title={t("ai.drawer.quickResultTitle")}
         >
-          分析结果
+          {t("ai.drawer.quickResult")}
         </button>
         {hasError && (
           <button
@@ -598,9 +601,9 @@ export default function AiDrawer({
             className="ai-chip ai-chip-error"
             disabled={streaming}
             onClick={() => onQuickAction("error")}
-            title="排查报错原因"
+            title={t("ai.drawer.quickErrorTitle")}
           >
-            报错排查
+            {t("ai.drawer.quickError")}
           </button>
         )}
         <button
@@ -608,9 +611,9 @@ export default function AiDrawer({
           className="ai-chip"
           disabled={!hasSql || streaming}
           onClick={() => onQuickAction("optimize")}
-          title="评审与优化当前 SQL"
+          title={t("ai.drawer.quickOptimizeTitle")}
         >
-          优化 SQL
+          {t("ai.drawer.quickOptimize")}
         </button>
       </div>
 
@@ -622,10 +625,10 @@ export default function AiDrawer({
             onClick={() => setShowContext((v) => !v)}
           >
             <span>
-              上下文：{contextLabel || "当前查询"}
-              {!aiSettings.allowSendRows && "（已脱敏，不含样本行）"}
+              {t("ai.drawer.context", { label: contextLabel || t("ai.drawer.contextDefault") })}
+              {!aiSettings.allowSendRows && t("ai.drawer.contextRedacted")}
             </span>
-            <span>{showContext ? "收起 ▴" : "查看 ▾"}</span>
+            <span>{showContext ? t("ai.drawer.contextHide") : t("ai.drawer.contextShow")}</span>
           </button>
           {showContext && <pre className="ai-context-preview">{contextText}</pre>}
         </div>
@@ -634,22 +637,18 @@ export default function AiDrawer({
       <div className="ai-messages" ref={bodyRef}>
         {!hasApiKey && turns.length === 0 && (
           <div className="ai-empty">
-            <p className="ai-empty-title">尚未配置 DeepSeek API Key</p>
-            <p className="muted">
-              配置后即可一键分析 SQL 执行摘要、查询结果分布、报错原因与 SQL 优化建议。
-            </p>
+            <p className="ai-empty-title">{t("ai.drawer.noKeyTitle")}</p>
+            <p className="muted">{t("ai.drawer.noKeyDesc")}</p>
             <button type="button" className="primary" onClick={onOpenSettings}>
-              前往设置 → AI
+              {t("ai.drawer.goToSettings")}
             </button>
           </div>
         )}
 
         {hasApiKey && turns.length === 0 && (
           <div className="ai-empty">
-            <p className="ai-empty-title">选择一个分析快捷指令</p>
-            <p className="muted">
-              支持自动统计结果列的分布、NULL 占比、极值与均值，只发送统计摘要与少量采样行。
-            </p>
+            <p className="ai-empty-title">{t("ai.drawer.emptyTitle")}</p>
+            <p className="muted">{t("ai.drawer.emptyDesc")}</p>
           </div>
         )}
 
@@ -666,14 +665,14 @@ export default function AiDrawer({
                 <div className="ai-assistant-body">
                   {turn.reasoning && (
                     <details className="ai-reasoning" open={streaming && isLastAssistant && !turn.content}>
-                      <summary>思考过程</summary>
+                      <summary>{t("ai.drawer.reasoning")}</summary>
                       <div className="ai-reasoning-content">{turn.reasoning}</div>
                     </details>
                   )}
                   {turn.content ? (
                     <MarkdownView content={turn.content} onApplySql={onApplySql} />
                   ) : streaming && isLastAssistant && !turn.error ? (
-                    <div className="ai-thinking muted">正在分析…</div>
+                    <div className="ai-thinking muted">{t("ai.drawer.thinking")}</div>
                   ) : null}
                   {turn.error && (
                     <div className="error-box ai-error-box">
@@ -684,7 +683,7 @@ export default function AiDrawer({
                           className="secondary-button ai-error-btn"
                           onClick={onOpenSettings}
                         >
-                          打开 AI 设置
+                          {t("ai.drawer.openSettings")}
                         </button>
                       )}
                     </div>
@@ -701,7 +700,7 @@ export default function AiDrawer({
           className="ai-input"
           rows={2}
           value={input}
-          placeholder="基于当前分析继续追问…（Enter 发送，Shift+Enter 换行）"
+          placeholder={t("ai.drawer.inputPlaceholder")}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -711,12 +710,10 @@ export default function AiDrawer({
           }}
         />
         <div className="ai-input-footer">
-          <span className="muted ai-input-hint">
-            建议 SQL 不会自动执行
-          </span>
+          <span className="muted ai-input-hint">{t("ai.drawer.inputHint")}</span>
           {streaming ? (
             <button type="button" className="danger-button ai-send-btn" onClick={stopStream}>
-              停止
+              {t("common.stop")}
             </button>
           ) : (
             <button
@@ -725,7 +722,7 @@ export default function AiDrawer({
               disabled={!input.trim()}
               onClick={handleSendFollowUp}
             >
-              发送
+              {t("ai.drawer.send")}
             </button>
           )}
         </div>

@@ -21,6 +21,7 @@ use super::sync::strip_auto_increment;
 use super::value::format_datetime;
 use super::{list_tables, opt_text_cell, quote_ident, raw_text_cell, text_cell, TableInfo};
 use crate::error::DbError;
+use crate::i18n::{is_en, tr};
 
 const INSERT_BATCH_ROWS: usize = 500;
 const INSERT_BATCH_BYTES: usize = 512 * 1024;
@@ -74,8 +75,8 @@ pub struct ImportSummary {
 
 pub fn pick_sql_save_path(default_name: &str) -> Result<Option<String>, DbError> {
     let picked = rfd::FileDialog::new()
-        .set_title("转储 SQL 文件")
-        .add_filter("SQL 文件", &["sql"])
+        .set_title(tr("转储 SQL 文件", "Dump SQL File"))
+        .add_filter(tr("SQL 文件", "SQL Files"), &["sql"])
         .set_file_name(default_name)
         .save_file();
     Ok(picked.map(|path: PathBuf| path.to_string_lossy().into_owned()))
@@ -83,8 +84,8 @@ pub fn pick_sql_save_path(default_name: &str) -> Result<Option<String>, DbError>
 
 pub fn pick_sql_file() -> Result<Option<PickedFile>, DbError> {
     let picked = rfd::FileDialog::new()
-        .set_title("选择要运行的 SQL 文件")
-        .add_filter("SQL 文件", &["sql", "txt"])
+        .set_title(tr("选择要运行的 SQL 文件", "Select SQL File to Run"))
+        .add_filter(tr("SQL 文件", "SQL Files"), &["sql", "txt"])
         .pick_file();
     Ok(match picked {
         Some(path) => {
@@ -243,7 +244,9 @@ async fn show_create_sql(
     let row = sqlx::query(AssertSqlSafe(sql.as_str()))
         .fetch_one(pool)
         .await?;
-    raw_text_cell(&row, 1)?.ok_or_else(|| DbError::new("未获取到建表语句"))
+    raw_text_cell(&row, 1)?.ok_or_else(|| {
+        DbError::new(tr("未获取到建表语句", "Failed to retrieve CREATE TABLE statement"))
+    })
 }
 
 pub async fn export_sql_file(
@@ -272,14 +275,23 @@ pub async fn export_sql_file(
 
     let col_types = load_column_data_types(pool, database).await?;
     let final_path = ensure_sql_extension(PathBuf::from(path));
-    let file = File::create(&final_path)
-        .map_err(|e| DbError::new(format!("无法创建导出文件：{e}")))?;
+    let file = File::create(&final_path).map_err(|e| {
+        DbError::new(if is_en() {
+            format!("Failed to create export file: {e}")
+        } else {
+            format!("无法创建导出文件：{e}")
+        })
+    })?;
     let mut writer = BufWriter::with_capacity(256 * 1024, file);
 
     let mut write_str = |text: &str| -> Result<(), DbError> {
-        writer
-            .write_all(text.as_bytes())
-            .map_err(|e| DbError::new(format!("写入导出文件失败：{e}")))
+        writer.write_all(text.as_bytes()).map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to write export file: {e}")
+            } else {
+                format!("写入导出文件失败：{e}")
+            })
+        })
     };
 
     write_str("-- openNavicat SQL Dump\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n")?;
@@ -397,9 +409,13 @@ pub async fn export_sql_file(
     }
 
     write_str("SET FOREIGN_KEY_CHECKS = 1;\n")?;
-    writer
-        .flush()
-        .map_err(|e| DbError::new(format!("写入导出文件失败：{e}")))?;
+    writer.flush().map_err(|e| {
+        DbError::new(if is_en() {
+            format!("Failed to write export file: {e}")
+        } else {
+            format!("写入导出文件失败：{e}")
+        })
+    })?;
     drop(writer);
 
     let bytes = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
@@ -423,8 +439,13 @@ pub async fn run_sql_file(
     cancel: Arc<AtomicBool>,
 ) -> Result<ImportSummary, DbError> {
     let start = Instant::now();
-    let file = File::open(Path::new(path))
-        .map_err(|e| DbError::new(format!("无法打开 SQL 文件：{e}")))?;
+    let file = File::open(Path::new(path)).map_err(|e| {
+        DbError::new(if is_en() {
+            format!("Failed to open SQL file: {e}")
+        } else {
+            format!("无法打开 SQL 文件：{e}")
+        })
+    })?;
     let mut script = SqlScriptReader::new(BufReader::with_capacity(256 * 1024, file));
 
     let mut conn = pool.acquire().await?;
@@ -452,9 +473,13 @@ pub async fn run_sql_file(
             cancelled = true;
             break;
         }
-        let stmt = script
-            .next_statement()
-            .map_err(|e| DbError::new(format!("读取 SQL 文件失败：{e}")))?;
+        let stmt = script.next_statement().map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to read SQL file: {e}")
+            } else {
+                format!("读取 SQL 文件失败：{e}")
+            })
+        })?;
         let Some(stmt) = stmt else { break };
         executed += 1;
 

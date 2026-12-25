@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, toDbError } from "../api";
+import { useI18n } from "../i18n";
 import type { DbError } from "../types";
 
 function quoteIdent(name: string): string {
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export default function ObjectActionModal({ sessionId, action, onClose, onDone }: Props) {
+  const { t } = useI18n();
   const [newName, setNewName] = useState(() => {
     if (action.kind === "renameTable") return action.table;
     if (action.kind === "duplicateTable") return `${action.table}_copy`;
@@ -43,22 +45,26 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
   const title = useMemo(() => {
     switch (action.kind) {
       case "dropDatabase":
-        return `删除数据库 - ${action.database}`;
+        return t("objAction.title.dropDatabase", { database: action.database });
       case "renameTable":
-        return action.isView ? `重命名视图 - ${action.table}` : `重命名表 - ${action.table}`;
+        return action.isView
+          ? t("objAction.title.renameView", { table: action.table })
+          : t("objAction.title.renameTable", { table: action.table });
       case "duplicateTable":
-        return `复制表 - ${action.table}`;
+        return t("objAction.title.duplicateTable", { table: action.table });
       case "emptyTable":
-        return `清空表 - ${action.table}`;
+        return t("objAction.title.emptyTable", { table: action.table });
       case "truncateTable":
-        return `截断表 - ${action.table}`;
+        return t("objAction.title.truncateTable", { table: action.table });
       case "dropTable":
-        return action.isView ? `删除视图 - ${action.table}` : `删除表 - ${action.table}`;
+        return action.isView
+          ? t("objAction.title.dropView", { table: action.table })
+          : t("objAction.title.dropTable", { table: action.table });
     }
-  }, [action]);
+  }, [action, t]);
 
   const sqlPreview = useMemo(() => {
-    const targetName = newName.trim() || "<新表名>";
+    const targetName = newName.trim() || t("objAction.placeholderNewName");
     switch (action.kind) {
       case "dropDatabase":
         return `DROP DATABASE ${quoteIdent(action.database)};`;
@@ -80,7 +86,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
       case "dropTable":
         return `DROP ${action.isView ? "VIEW" : "TABLE"} ${quoteIdent(action.database)}.${quoteIdent(action.table)};`;
     }
-  }, [action, newName, includeData]);
+  }, [action, newName, includeData, t]);
 
   const isDanger =
     action.kind === "dropDatabase" ||
@@ -106,22 +112,22 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
   }, [action, confirmText, newName, submitting]);
 
   const submitLabel = useMemo(() => {
-    if (submitting) return "执行中…";
+    if (submitting) return t("common.executing");
     switch (action.kind) {
       case "dropDatabase":
-        return "确认删除数据库";
+        return t("objAction.submit.dropDatabase");
       case "renameTable":
-        return "重命名";
+        return t("objAction.submit.renameTable");
       case "duplicateTable":
-        return "复制";
+        return t("objAction.submit.duplicateTable");
       case "emptyTable":
-        return "确认清空";
+        return t("objAction.submit.emptyTable");
       case "truncateTable":
-        return "确认截断";
+        return t("objAction.submit.truncateTable");
       case "dropTable":
-        return action.isView ? "确认删除视图" : "确认删除表";
+        return action.isView ? t("objAction.submit.dropView") : t("objAction.submit.dropTable");
     }
-  }, [action, submitting]);
+  }, [action, submitting, t]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -188,7 +194,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
             className="modal-x"
             onClick={onClose}
             disabled={submitting}
-            aria-label="关闭"
+            aria-label={t("common.close")}
           >
             ×
           </button>
@@ -198,15 +204,17 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
           {action.kind === "dropDatabase" && (
             <>
               <div className="ops-danger-banner">
-                此操作将永久删除数据库 <strong>{action.database}</strong> 及其中的全部表和数据，无法撤销。
+                {t("objAction.danger.dropDatabasePrefix")}
+                <strong>{action.database}</strong>
+                {t("objAction.danger.dropDatabaseSuffix")}
               </div>
               <div className="form-grid ops-form-grid">
-                <label htmlFor="confirm-db-name">确认库名</label>
+                <label htmlFor="confirm-db-name">{t("objAction.confirmDbLabel")}</label>
                 <input
                   id="confirm-db-name"
                   value={confirmText}
                   onChange={(event) => setConfirmText(event.target.value)}
-                  placeholder={`请输入 ${action.database}`}
+                  placeholder={t("objAction.confirmDbPlaceholder", { database: action.database })}
                   autoFocus
                   disabled={submitting}
                 />
@@ -216,32 +224,42 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
 
           {action.kind === "emptyTable" && (
             <div className="ops-danger-banner">
-              将清空表 <strong>{action.database}.{action.table}</strong> 中的全部数据（执行{" "}
-              <code>DELETE FROM</code>），保留自增计数且不会删除表结构，操作不可撤销。
+              {t("objAction.danger.emptyPrefix")}
+              <strong>
+                {action.database}.{action.table}
+              </strong>
+              {t("objAction.danger.emptyMiddle")}
+              <code>DELETE FROM</code>
+              {t("objAction.danger.emptySuffix")}
             </div>
           )}
 
           {action.kind === "truncateTable" && (
             <div className="ops-danger-banner">
-              将截断表 <strong>{action.database}.{action.table}</strong>（执行{" "}
-              <code>TRUNCATE TABLE</code>），删除全部数据并重置自增计数，无法通过事务回滚。
+              {t("objAction.danger.truncatePrefix")}
+              <strong>
+                {action.database}.{action.table}
+              </strong>
+              {t("objAction.danger.truncateMiddle")}
+              <code>TRUNCATE TABLE</code>
+              {t("objAction.danger.truncateSuffix")}
             </div>
           )}
 
           {action.kind === "dropTable" && (
             <div className="ops-danger-banner">
-              将永久删除{action.isView ? "视图" : "表"}{" "}
+              {action.isView ? t("objAction.danger.dropViewPrefix") : t("objAction.danger.dropTablePrefix")}
               <strong>
                 {action.database}.{action.table}
               </strong>
-              {action.isView ? "。" : "及其中的全部数据，无法撤销。"}
+              {action.isView ? t("objAction.danger.dropViewSuffix") : t("objAction.danger.dropTableSuffix")}
             </div>
           )}
 
           {(action.kind === "renameTable" || action.kind === "duplicateTable") && (
             <div className="form-grid ops-form-grid">
               <label htmlFor="target-table-name">
-                {action.kind === "renameTable" ? "新名称" : "新表名"}
+                {action.kind === "renameTable" ? t("objAction.newName") : t("objAction.newTableName")}
               </label>
               <input
                 id="target-table-name"
@@ -249,11 +267,11 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
                 onChange={(event) => setNewName(event.target.value)}
                 autoFocus
                 disabled={submitting}
-                placeholder="输入新表名"
+                placeholder={t("objAction.newNamePlaceholder")}
               />
               {action.kind === "duplicateTable" && (
                 <>
-                  <label>复制内容</label>
+                  <label>{t("objAction.copyContent")}</label>
                   <div className="ops-radio-group">
                     <label>
                       <input
@@ -262,7 +280,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
                         onChange={() => setIncludeData(true)}
                         disabled={submitting}
                       />
-                      结构与数据
+                      {t("objAction.structureAndData")}
                     </label>
                     <label>
                       <input
@@ -271,7 +289,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
                         onChange={() => setIncludeData(false)}
                         disabled={submitting}
                       />
-                      仅结构
+                      {t("objAction.structureOnly")}
                     </label>
                   </div>
                 </>
@@ -280,7 +298,7 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
           )}
 
           <div className="ops-sql-block">
-            <div className="ops-sql-label">SQL 预览</div>
+            <div className="ops-sql-label">{t("common.sqlPreview")}</div>
             <pre className="ops-sql-preview">{sqlPreview}</pre>
           </div>
 
@@ -294,11 +312,11 @@ export default function ObjectActionModal({ sessionId, action, onClose, onDone }
 
         <div className="modal-footer">
           <div className="muted ops-hint">
-            {isDanger ? "高风险操作，请确认 SQL 后执行" : "DDL 执行后立即生效"}
+            {isDanger ? t("objAction.hintDanger") : t("objAction.hintSafe")}
           </div>
           <div className="footer-right">
             <button type="button" className="secondary-button" onClick={onClose} disabled={submitting}>
-              取消
+              {t("common.cancel")}
             </button>
             <button
               type="submit"

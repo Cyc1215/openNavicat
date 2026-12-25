@@ -80,10 +80,23 @@
     <script>
       try {
         var raw = localStorage.getItem("opennavicat.settings.v1");
-        if (raw && JSON.parse(raw).theme === "light") {
+        var settings = raw ? JSON.parse(raw) : {};
+        var pref = settings.language || "system";
+        var sysZh = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
+        var isEn = pref === "en-US" || (pref === "system" && !sysZh);
+        document.documentElement.lang = isEn ? "en-US" : "zh-CN";
+        if (settings.theme === "light") {
           document.documentElement.style.background = "#eef1f6";
           document.addEventListener("DOMContentLoaded", function () {
             document.body.dataset.theme = "light";
+          });
+        }
+        if (isEn) {
+          document.addEventListener("DOMContentLoaded", function () {
+            var ver = document.getElementById("splash-version");
+            var loading = document.getElementById("splash-loading");
+            if (ver) ver.textContent = "Version 0.1.4";
+            if (loading) loading.textContent = "Loading workspace…";
           });
         }
       } catch (e) {}
@@ -96,10 +109,10 @@
         <div class="name">openNavicat</div>
         <div class="version-row">
           <div class="version-line"></div>
-          <div class="version">版本 0.1.4</div>
+          <div class="version" id="splash-version">版本 0.1.4</div>
           <div class="version-line right"></div>
         </div>
-        <div class="loading">正在加载工作区…</div>
+        <div class="loading" id="splash-loading">正在加载工作区…</div>
       </div>
       <div class="footer">Copyright © 2026 openNavicat</div>
     </div>

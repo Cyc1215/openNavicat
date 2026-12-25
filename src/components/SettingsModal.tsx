@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, toDbError } from "../api";
+import { useI18n } from "../i18n";
 import {
   DEEPSEEK_DEFAULT_BASE_URL,
   DEEPSEEK_MODELS,
   DEFAULT_AI_SETTINGS,
   DEFAULT_SETTINGS,
   FONT_SIZE_OPTIONS,
+  LANGUAGE_OPTIONS,
   type AppSettings,
   type FontSizePreset,
   type Theme,
@@ -26,6 +28,7 @@ export default function SettingsModal({
   onChange,
   onClose,
 }: Props) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [showKey, setShowKey] = useState(false);
   const [customModelMode, setCustomModelMode] = useState(
@@ -79,8 +82,8 @@ export default function SettingsModal({
     >
       <div className="conn-modal settings-modal">
         <div className="modal-title">
-          <span>设置</span>
-          <button type="button" className="modal-x" onClick={onClose} aria-label="关闭">
+          <span>{t("settings.title")}</span>
+          <button type="button" className="modal-x" onClick={onClose} aria-label={t("common.close")}>
             ×
           </button>
         </div>
@@ -91,15 +94,15 @@ export default function SettingsModal({
             className={tab === "general" ? "active" : ""}
             onClick={() => setTab("general")}
           >
-            常规
+            {t("settings.tab.general")}
           </button>
           <button
             type="button"
             className={tab === "ai" ? "active" : ""}
             onClick={() => setTab("ai")}
           >
-            AI（DeepSeek）
-            <span className="ai-exp-badge">实验性</span>
+            {t("settings.tab.ai")}
+            <span className="ai-exp-badge">{t("common.experimental")}</span>
           </button>
         </div>
 
@@ -108,14 +111,14 @@ export default function SettingsModal({
             <>
               <div className="setting-row">
                 <div className="setting-label">
-                  <strong>外观主题</strong>
-                  <span className="muted">切换深色或亮色界面配色</span>
+                  <strong>{t("settings.theme.title")}</strong>
+                  <span className="muted">{t("settings.theme.desc")}</span>
                 </div>
                 <div className="segmented">
                   {(
                     [
-                      { value: "dark", label: "深色" },
-                      { value: "light", label: "亮色" },
+                      { value: "dark", label: t("settings.theme.dark") },
+                      { value: "light", label: t("settings.theme.light") },
                     ] as { value: Theme; label: string }[]
                   ).map((opt) => (
                     <button
@@ -132,8 +135,27 @@ export default function SettingsModal({
 
               <div className="setting-row">
                 <div className="setting-label">
-                  <strong>字体大小</strong>
-                  <span className="muted">调整全局界面与表格字号</span>
+                  <strong>{t("settings.language.title")}</strong>
+                  <span className="muted">{t("settings.language.desc")}</span>
+                </div>
+                <div className="segmented">
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={settings.language === opt.value ? "active" : ""}
+                      onClick={() => onChange({ ...settings, language: opt.value })}
+                    >
+                      {t(opt.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <div className="setting-label">
+                  <strong>{t("settings.fontSize.title")}</strong>
+                  <span className="muted">{t("settings.fontSize.desc")}</span>
                 </div>
                 <div className="segmented">
                   {FONT_SIZE_OPTIONS.map((opt) => (
@@ -143,7 +165,7 @@ export default function SettingsModal({
                       className={settings.fontSize === opt.value ? "active" : ""}
                       onClick={() => onChange({ ...settings, fontSize: opt.value as FontSizePreset })}
                     >
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </button>
                   ))}
                 </div>
@@ -151,21 +173,25 @@ export default function SettingsModal({
 
               <div className="font-preview">
                 <span className="muted">
-                  预览（
-                  {FONT_SIZE_OPTIONS.find((opt) => opt.value === settings.fontSize)?.hint}）：
+                  {t("settings.fontPreview.label", {
+                    hint: t(
+                      FONT_SIZE_OPTIONS.find((opt) => opt.value === settings.fontSize)?.hintKey ??
+                        "settings.fontSize.normalHint",
+                    ),
+                  })}
                 </span>
                 <span className="font-preview-sample">
-                  查询 SELECT * FROM zh_mall LIMIT 100; 123456
+                  {t("settings.fontPreview.sample")}
                 </span>
               </div>
 
               <div className="setting-row">
                 <div className="setting-label">
-                  <strong>启动时自动检查更新</strong>
+                  <strong>{t("settings.autoUpdate.title")}</strong>
                   <span className="muted">
                     {settings.autoCheckUpdate
-                      ? "启动后在后台静默检查，仅在发现新版本时提示"
-                      : "已关闭，需通过“帮助 → 检查更新...”手动检查"}
+                      ? t("settings.autoUpdate.descOn")
+                      : t("settings.autoUpdate.descOff")}
                   </span>
                 </div>
                 <div className="segmented">
@@ -174,14 +200,14 @@ export default function SettingsModal({
                     className={settings.autoCheckUpdate ? "active" : ""}
                     onClick={() => onChange({ ...settings, autoCheckUpdate: true })}
                   >
-                    开启
+                    {t("common.on")}
                   </button>
                   <button
                     type="button"
                     className={!settings.autoCheckUpdate ? "active" : ""}
                     onClick={() => onChange({ ...settings, autoCheckUpdate: false })}
                   >
-                    关闭
+                    {t("common.off")}
                   </button>
                 </div>
               </div>
@@ -191,11 +217,11 @@ export default function SettingsModal({
               <div className="setting-row ai-enable-row">
                 <div className="setting-label">
                   <strong className="ai-setting-heading">
-                    AI 功能
-                    <span className="ai-exp-badge">实验性</span>
+                    {t("settings.ai.enableTitle")}
+                    <span className="ai-exp-badge">{t("common.experimental")}</span>
                   </strong>
                   <span className="muted">
-                    {ai.enabled ? "已开启，工作区显示 AI 分析入口" : "已关闭，隐藏所有 AI 相关按钮"}
+                    {ai.enabled ? t("settings.ai.descOn") : t("settings.ai.descOff")}
                   </span>
                 </div>
                 <div className="segmented">
@@ -204,20 +230,20 @@ export default function SettingsModal({
                     className={ai.enabled ? "active" : ""}
                     onClick={() => patchAi({ enabled: true })}
                   >
-                    开启
+                    {t("common.on")}
                   </button>
                   <button
                     type="button"
                     className={!ai.enabled ? "active" : ""}
                     onClick={() => patchAi({ enabled: false })}
                   >
-                    关闭
+                    {t("common.off")}
                   </button>
                 </div>
               </div>
 
               <div className="ai-setting-field">
-                <label htmlFor="ai-base-url">接口地址（OpenAI 兼容，默认 DeepSeek）</label>
+                <label htmlFor="ai-base-url">{t("settings.ai.baseUrl")}</label>
                 <input
                   id="ai-base-url"
                   type="text"
@@ -228,7 +254,7 @@ export default function SettingsModal({
               </div>
 
               <div className="ai-setting-field">
-                <label htmlFor="ai-api-key">API Key</label>
+                <label htmlFor="ai-api-key">{t("settings.ai.apiKey")}</label>
                 <div className="ai-key-row">
                   <input
                     id="ai-api-key"
@@ -243,13 +269,15 @@ export default function SettingsModal({
                     className="ai-key-toggle"
                     onClick={() => setShowKey((v) => !v)}
                   >
-                    {showKey ? "隐藏" : "显示"}
+                    {showKey ? t("common.hide") : t("common.show")}
                   </button>
                 </div>
               </div>
 
               <div className="ai-setting-field">
-                <label htmlFor={customModelMode ? "ai-model" : "ai-model-preset"}>模型</label>
+                <label htmlFor={customModelMode ? "ai-model" : "ai-model-preset"}>
+                  {t("settings.ai.model")}
+                </label>
                 <select
                   id="ai-model-preset"
                   value={
@@ -268,17 +296,17 @@ export default function SettingsModal({
                 >
                   {DEEPSEEK_MODELS.map((m) => (
                     <option key={m.value} value={m.value}>
-                      {m.label}（{m.hint}）
+                      {m.label} ({t(m.hintKey)})
                     </option>
                   ))}
-                  <option value="__custom__">自定义模型名称…</option>
+                  <option value="__custom__">{t("settings.ai.model.custom")}</option>
                 </select>
                 {customModelMode && (
                   <input
                     id="ai-model"
                     type="text"
                     value={ai.model}
-                    placeholder="输入模型名称，如 deepseek-flash"
+                    placeholder={t("settings.ai.model.customPlaceholder")}
                     onChange={(e) => patchAi({ model: e.target.value })}
                   />
                 )}
@@ -291,11 +319,11 @@ export default function SettingsModal({
                     checked={ai.allowSendRows}
                     onChange={(e) => patchAi({ allowSendRows: e.target.checked })}
                   />
-                  允许发送查询结果的采样行数据
+                  {t("settings.ai.allowSampleRows")}
                 </label>
                 <div className="ai-setting-field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <label htmlFor="ai-sample-rows" style={{ whiteSpace: "nowrap" }}>
-                    采样行数
+                    {t("settings.ai.sampleRows")}
                   </label>
                   <input
                     id="ai-sample-rows"
@@ -314,8 +342,7 @@ export default function SettingsModal({
               </div>
 
               <div className="ai-privacy-note">
-                说明：点击「AI 分析」时，会将 SQL、执行摘要、列统计信息和（可选）前 {ai.maxSampleRows}{" "}
-                行采样数据发送至上方接口地址。API Key 目前保存在本地配置中，请勿在公共设备上保存。
+                {t("settings.ai.privacyNote", { count: ai.maxSampleRows })}
               </div>
 
               <div className="ai-test-row">
@@ -325,7 +352,7 @@ export default function SettingsModal({
                   disabled={testing || !ai.apiKey.trim()}
                   onClick={() => void handleTestAi()}
                 >
-                  {testing ? "测试中…" : "测试连接"}
+                  {testing ? t("settings.ai.testing") : t("settings.ai.testConnection")}
                 </button>
                 {testResult && (
                   <span className={`ai-test-result ${testResult.ok ? "ok" : "err"}`}>
@@ -350,11 +377,11 @@ export default function SettingsModal({
               }
             }}
           >
-            恢复默认
+            {t("common.resetDefaults")}
           </button>
           <div className="footer-right">
             <button type="button" className="primary" onClick={onClose}>
-              完成
+              {t("common.done")}
             </button>
           </div>
         </div>

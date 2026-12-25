@@ -1,3 +1,5 @@
+import { api } from "./api";
+import { resolveLocale, setCurrentLocale, type LanguagePreference, type MessageKey } from "./i18n";
 import type { AiSettings } from "./types";
 
 export type Theme = "dark" | "light";
@@ -5,6 +7,7 @@ export type FontSizePreset = "small" | "normal" | "large" | "xlarge";
 
 export interface AppSettings {
   theme: Theme;
+  language: LanguagePreference;
   fontSize: FontSizePreset;
   autoCheckUpdate: boolean;
   ai: AiSettings;
@@ -12,9 +15,15 @@ export interface AppSettings {
 
 export const DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com";
 
-export const DEEPSEEK_MODELS: { value: string; label: string; hint: string }[] = [
-  { value: "deepseek-flash", label: "deepseek-flash", hint: "响应快、日常分析" },
-  { value: "deepseek-v4-pro", label: "deepseek-v4-pro", hint: "更强推理与复杂分析" },
+export const DEEPSEEK_MODELS: { value: string; label: string; hintKey: MessageKey }[] = [
+  { value: "deepseek-flash", label: "deepseek-flash", hintKey: "settings.ai.model.flashHint" },
+  { value: "deepseek-v4-pro", label: "deepseek-v4-pro", hintKey: "settings.ai.model.proHint" },
+];
+
+export const LANGUAGE_OPTIONS: { value: LanguagePreference; labelKey: MessageKey }[] = [
+  { value: "system", labelKey: "settings.language.system" },
+  { value: "zh-CN", labelKey: "settings.language.zh-CN" },
+  { value: "en-US", labelKey: "settings.language.en-US" },
 ];
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -28,16 +37,22 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "dark",
+  language: "system",
   fontSize: "normal",
   autoCheckUpdate: true,
   ai: DEFAULT_AI_SETTINGS,
 };
 
-export const FONT_SIZE_OPTIONS: { value: FontSizePreset; label: string; scale: number; hint: string }[] = [
-  { value: "small", label: "小", scale: 0.92, hint: "约 12px" },
-  { value: "normal", label: "标准", scale: 1, hint: "13px" },
-  { value: "large", label: "大", scale: 1.12, hint: "约 14.5px" },
-  { value: "xlarge", label: "特大", scale: 1.25, hint: "约 16px" },
+export const FONT_SIZE_OPTIONS: {
+  value: FontSizePreset;
+  labelKey: MessageKey;
+  scale: number;
+  hintKey: MessageKey;
+}[] = [
+  { value: "small", labelKey: "settings.fontSize.small", scale: 0.92, hintKey: "settings.fontSize.smallHint" },
+  { value: "normal", labelKey: "settings.fontSize.normal", scale: 1, hintKey: "settings.fontSize.normalHint" },
+  { value: "large", labelKey: "settings.fontSize.large", scale: 1.12, hintKey: "settings.fontSize.largeHint" },
+  { value: "xlarge", labelKey: "settings.fontSize.xlarge", scale: 1.25, hintKey: "settings.fontSize.xlargeHint" },
 ];
 
 const STORAGE_KEY = "opennavicat.settings.v1";
@@ -68,6 +83,10 @@ export function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       theme: parsed.theme === "light" ? "light" : "dark",
+      language:
+        parsed.language === "zh-CN" || parsed.language === "en-US" || parsed.language === "system"
+          ? parsed.language
+          : "system",
       fontSize: FONT_SIZE_OPTIONS.some((opt) => opt.value === parsed.fontSize)
         ? (parsed.fontSize as FontSizePreset)
         : "normal",
@@ -89,6 +108,9 @@ export function applySettings(settings: AppSettings): void {
   const scale = FONT_SIZE_OPTIONS.find((opt) => opt.value === settings.fontSize)?.scale ?? 1;
   root.style.fontSize = `${13 * scale}px`;
   root.style.setProperty("--font-scale", String(scale));
+  const locale = resolveLocale(settings.language);
+  setCurrentLocale(locale);
+  void api.setLocale(locale).catch(() => undefined);
 }
 
 export function persistSettings(settings: AppSettings): void {

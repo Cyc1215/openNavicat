@@ -1,16 +1,18 @@
+import { useI18n, type MessageKey } from "../i18n";
 import type { IndexInfo } from "../types";
 
-function kindLabel(index: IndexInfo): { text: string; className: string } {
-  if (index.name === "PRIMARY") return { text: "主键", className: "idx-kind pk" };
-  if (index.indexType === "FULLTEXT") return { text: "全文索引", className: "idx-kind" };
+function kindLabelKey(index: IndexInfo): { key: MessageKey; className: string } {
+  if (index.name === "PRIMARY") return { key: "indexes.kind.pk", className: "idx-kind pk" };
+  if (index.indexType === "FULLTEXT") return { key: "indexes.kind.fulltext", className: "idx-kind" };
   if (index.indexType === "SPATIAL" || index.indexType === "RTREE") {
-    return { text: "空间索引", className: "idx-kind" };
+    return { key: "indexes.kind.spatial", className: "idx-kind" };
   }
-  if (index.unique) return { text: "唯一索引", className: "idx-kind unique" };
-  return { text: "普通索引", className: "idx-kind normal" };
+  if (index.unique) return { key: "indexes.kind.unique", className: "idx-kind unique" };
+  return { key: "indexes.kind.normal", className: "idx-kind normal" };
 }
 
 export default function IndexTable({ indexes }: { indexes: IndexInfo[] }) {
+  const { t, formatNumber } = useI18n();
   return (
     <div className="grid-scroll">
       <table className="grid structure index-table">
@@ -24,36 +26,40 @@ export default function IndexTable({ indexes }: { indexes: IndexInfo[] }) {
         </colgroup>
         <thead>
           <tr>
-            <th>索引名</th>
-            <th>类型</th>
-            <th>方法</th>
-            <th>包含字段（按索引顺序）</th>
-            <th className="numeric">基数</th>
-            <th>注释</th>
+            <th>{t("indexes.name")}</th>
+            <th>{t("indexes.type")}</th>
+            <th>{t("indexes.method")}</th>
+            <th>{t("indexes.columns")}</th>
+            <th className="numeric">{t("indexes.cardinality")}</th>
+            <th>{t("indexes.comment")}</th>
           </tr>
         </thead>
         <tbody>
           {indexes.map((index) => {
-            const kind = kindLabel(index);
+            const kind = kindLabelKey(index);
             return (
               <tr key={index.name}>
                 <td title={index.name} className="mono">
                   {index.name}
                 </td>
                 <td>
-                  <span className={kind.className}>{kind.text}</span>
+                  <span className={kind.className}>{t(kind.key)}</span>
                 </td>
                 <td>{index.indexType}</td>
                 <td className="wrap-cell index-cols-cell">
                   {index.columns.map((column, position) => (
-                    <span key={position} className="index-col-tag" title={`第 ${position + 1} 列`}>
+                    <span
+                      key={position}
+                      className="index-col-tag"
+                      title={t("indexes.colSeqTitle", { pos: position + 1 })}
+                    >
                       <span className="index-col-seq">{position + 1}</span>
                       {column}
                     </span>
                   ))}
                 </td>
-                <td className="numeric" title="索引基数估算（不同值数量的统计估计）">
-                  {index.cardinality?.toLocaleString("zh-CN") ?? "-"}
+                <td className="numeric" title={t("indexes.cardinalityTitle")}>
+                  {index.cardinality !== null ? formatNumber(index.cardinality) : "-"}
                 </td>
                 <td className="wrap-cell" title={index.comment ?? ""}>
                   {index.comment ?? ""}
@@ -64,7 +70,7 @@ export default function IndexTable({ indexes }: { indexes: IndexInfo[] }) {
           {indexes.length === 0 && (
             <tr>
               <td colSpan={6} className="tree-message">
-                该表没有索引
+                {t("indexes.empty")}
               </td>
             </tr>
           )}

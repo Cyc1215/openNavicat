@@ -1,3 +1,4 @@
+import { formatLocaleNumber, t } from "../i18n";
 import type { AiSettings, Cell, DbError, QueryResult, SqlBatchRow } from "../types";
 
 const NUMERIC_TYPE =
@@ -9,15 +10,9 @@ const MAX_CELL_CHARS = 120;
 const MAX_TOP_VALUES = 5;
 const MAX_SCHEMA_TABLES = 8;
 
-export const AI_SYSTEM_PROMPT = [
-  "你是内置于 MySQL 客户端 openNavicat 的资深数据库分析助手。",
-  "请使用清晰、简洁的中文回答，优先输出可执行、有信息量的结论，使用 Markdown 结构化排版。",
-  "规则：",
-  "1. 严格基于用户提供的 SQL、执行摘要、列统计信息和采样行进行分析，不要编造不存在的数据或字段。",
-  "2. 如果数据存在截断（truncated）或仅提供了统计摘要/部分采样行，分析结论中应明确说明范围限制。",
-  "3. 如需给出后续查询、修复或优化 SQL，请放在 ```sql 代码块中，方便用户一键填入编辑器。",
-  "4. 若涉及 DELETE / UPDATE / DROP / ALTER 等危险操作，必须显著提示风险并建议先用 SELECT 验证或备份。",
-].join("\n");
+export function getAiSystemPrompt(): string {
+  return t("ai.prompt.system");
+}
 
 function truncate(text: string, maxLen: number): string {
   return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
@@ -30,7 +25,7 @@ function formatCell(cell: Cell): string {
 
 function formatNumber(n: number): string {
   if (!Number.isFinite(n)) return String(n);
-  if (Math.abs(n) >= 1000 && Number.isInteger(n)) return n.toLocaleString("zh-CN");
+  if (Math.abs(n) >= 1000 && Number.isInteger(n)) return formatLocaleNumber(n);
   return Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/\.?0+$/, "");
 }
 
@@ -71,7 +66,7 @@ function summarizeColumn(
         sum += num;
       }
     }
-    const parts = [`- \`${name}\` (${typeName})：NULL ${nullCount}/${total}`];
+    const parts = [`- \`${name}\` (${typeName})${t("ai.prompt.colon")}NULL ${nullCount}/${total}`];
     if (count > 0) {
       parts.push(
         `min=${formatNumber(min)}`,
@@ -80,7 +75,7 @@ function summarizeColumn(
         `sum=${formatNumber(sum)}`,
       );
     }
-    return parts.join("，");
+    return parts.join(t("ai.prompt.clauseSep"));
   }
 
   if (TEMPORAL_TYPE.test(typeName)) {
@@ -96,11 +91,11 @@ function summarizeColumn(
       if (minStr === null || text < minStr) minStr = text;
       if (maxStr === null || text > maxStr) maxStr = text;
     }
-    const parts = [`- \`${name}\` (${typeName})：NULL ${nullCount}/${total}`];
+    const parts = [`- \`${name}\` (${typeName})${t("ai.prompt.colon")}NULL ${nullCount}/${total}`];
     if (minStr !== null && maxStr !== null) {
-      parts.push(`范围=${minStr} ~ ${maxStr}`);
+      parts.push(t("ai.prompt.range", { min: minStr, max: maxStr }));
     }
-    return parts.join("，");
+    return parts.join(t("ai.prompt.clauseSep"));
   }
 
   const freq = new Map<string, number>();
@@ -125,16 +120,19 @@ function summarizeColumn(
     .slice(0, MAX_TOP_VALUES)
     .map(([val, cnt]) => `"${val}"(${cnt})`);
   const distinctText = overflow ? `>200` : String(freq.size);
-  const parts = [`- \`${name}\` (${typeName})：NULL ${nullCount}/${total}`, `去重≈${distinctText}`];
+  const parts = [
+    `- \`${name}\` (${typeName})${t("ai.prompt.colon")}NULL ${nullCount}/${total}`,
+    t("ai.prompt.distinct", { count: distinctText }),
+  ];
   if (top.length > 0) {
-    parts.push(`Top：${top.join("、")}`);
+    parts.push(t("ai.prompt.top", { items: top.join(t("ai.prompt.itemSep")) }));
   }
-  return parts.join("，");
+  return parts.join(t("ai.prompt.clauseSep"));
 }
 
 function buildMarkdownTable(result: QueryResult, limit: number): string {
   const sample = result.rows.slice(0, limit);
-  if (sample.length === 0 || result.columns.length === 0) return "_（无行数据）_";
+  if (sample.length === 0 || result.columns.length === 0) return t("ai.prompt.noRows");
   const header = `| ${result.columns.map((c) => c.name.replace(/\|/g, "\\|")).join(" | ")} |`;
   const sep = `| ${result.columns.map(() => "---").join(" | ")} |`;
   const body = sample.map(
@@ -176,47 +174,58 @@ export function buildSummaryPrompt(
   const okCount = batchRows.length - failedCount;
 
   const lines: string[] = [
-    `当前数据库：\`${database || "（未选择）"}\``,
-    `执行语句数：共 ${batchRows.length} 条（成功 ${okCount}，失败 ${failedCount}），总耗时 ${Math.round(totalElapsed)} ms`,
+    t("ai.prompt.currentDb", { database: database || t("common.unselected") }),
+    t("ai.prompt.batchStats", {
+      total: batchRows.length,
+      ok: okCount,
+      failed: failedCount,
+      elapsed: Math.round(totalElapsed),
+    }),
   ];
 
   if (error) {
     lines.push(
-      `错误摘要：${error.code ? `[${error.code}] ` : ""}${error.message}`,
+      t("ai.prompt.errorSummary", {
+        error: `${error.code ? `[${error.code}] ` : ""}${error.message}`,
+      }),
     );
   }
 
-  lines.push("", "### 执行明细");
+  lines.push("", t("ai.prompt.execDetails"));
   const shown = batchRows.slice(0, 30);
   shown.forEach((row, idx) => {
     lines.push(
-      `${idx + 1}. **${row.failed ? "失败" : "成功"}**（${Math.round(row.elapsedMs)} ms）· ${row.info}`,
+      `${idx + 1}. **${row.failed ? t("common.failed") : t("common.success")}**${t("ai.prompt.parenOpen")}${Math.round(row.elapsedMs)} ms${t("ai.prompt.parenClose")} · ${row.info}`,
       `   SQL: \`${truncate(row.sql.replace(/\s+/g, " ").trim(), 400)}\``,
     );
   });
   if (batchRows.length > shown.length) {
-    lines.push(`…（其余 ${batchRows.length - shown.length} 条已省略）`);
+    lines.push(t("ai.prompt.omitted", { count: batchRows.length - shown.length }));
   }
 
   if (result && result.columns.length > 0) {
     lines.push(
       "",
-      `最后一条查询返回了 ${result.rows.length} 行 × ${result.columns.length} 列${result.truncated ? "（结果已截断）" : ""}。`,
+      t("ai.prompt.lastQueryReturned", {
+        rows: result.rows.length,
+        cols: result.columns.length,
+        truncated: result.truncated ? t("ai.prompt.truncatedShort") : "",
+      }),
     );
   }
 
   const allSql = batchRows.map((r) => r.sql).join("\n");
   const relevantSchema = extractRelevantSchema(allSql, schema);
   if (relevantSchema) {
-    lines.push("", "### 相关表结构", relevantSchema);
+    lines.push("", t("ai.prompt.relatedSchema"), relevantSchema);
   }
 
   const userPrompt = failedCount > 0
-    ? "请分析本次 SQL 执行摘要：指出失败原因、已完成语句的影响（注意是否非事务回滚），并给出修复后的 SQL 建议。"
-    : "请分析本次 SQL 执行摘要：概括执行情况、耗时较慢或需要关注的语句，并给出优化或后续检查建议。";
+    ? t("ai.prompt.summaryFailQuestion")
+    : t("ai.prompt.summaryOkQuestion");
 
   return {
-    label: failedCount > 0 ? "摘要与报错分析" : "执行摘要分析",
+    label: failedCount > 0 ? t("ai.prompt.labelSummaryError") : t("ai.prompt.labelSummary"),
     contextText: lines.join("\n"),
     userPrompt,
   };
@@ -230,19 +239,23 @@ export function buildResultPrompt(
   schema: Record<string, string[]>,
 ): { label: string; contextText: string; userPrompt: string } {
   const lines: string[] = [
-    `当前数据库：\`${database || "（未选择）"}\``,
-    `执行耗时：${result.elapsedMs} ms`,
-    `返回规模：${result.rows.length} 行 × ${result.columns.length} 列${result.truncated ? "（结果集已被客户端截断）" : ""}`,
+    t("ai.prompt.currentDb", { database: database || t("common.unselected") }),
+    t("ai.prompt.elapsed", { elapsed: result.elapsedMs }),
+    t("ai.prompt.resultSize", {
+      rows: result.rows.length,
+      cols: result.columns.length,
+      truncated: result.truncated ? t("ai.prompt.truncatedLong") : "",
+    }),
   ];
 
   if (result.rowsAffected !== null) {
-    lines.push(`影响行数：${result.rowsAffected}`);
+    lines.push(t("ai.prompt.rowsAffected", { count: result.rowsAffected }));
   }
 
-  lines.push("", "### 执行的 SQL", "```sql", truncate(sql.trim(), MAX_SQL_CHARS), "```");
+  lines.push("", t("ai.prompt.executedSql"), "```sql", truncate(sql.trim(), MAX_SQL_CHARS), "```");
 
   if (result.columns.length > 0) {
-    lines.push("", "### 列统计摘要（基于客户端取回的全部行计算）");
+    lines.push("", t("ai.prompt.columnStats"));
     result.columns.forEach((col, index) => {
       lines.push(summarizeColumn(index, col.name, col.typeName, result.rows));
     });
@@ -251,24 +264,23 @@ export function buildResultPrompt(
       const sampleCount = Math.min(aiSettings.maxSampleRows, result.rows.length);
       lines.push(
         "",
-        `### 采样数据（前 ${sampleCount} / ${result.rows.length} 行）`,
+        t("ai.prompt.sampleData", { sample: sampleCount, total: result.rows.length }),
         buildMarkdownTable(result, sampleCount),
       );
     } else if (!aiSettings.allowSendRows) {
-      lines.push("", "_（已根据隐私设置关闭采样行发送，仅提供统计摘要）_");
+      lines.push("", t("ai.prompt.sampleRedacted"));
     }
   }
 
   const relevantSchema = extractRelevantSchema(sql, schema);
   if (relevantSchema) {
-    lines.push("", "### 相关表结构", relevantSchema);
+    lines.push("", t("ai.prompt.relatedSchema"), relevantSchema);
   }
 
   return {
-    label: "查询结果分析",
+    label: t("ai.prompt.labelResult"),
     contextText: lines.join("\n"),
-    userPrompt:
-      "请分析以上 SQL 查询结果：1) 数据整体概况；2) 关键发现与特征；3) 可能的异常值或数据质量问题；4) 值得进一步分析的建议 SQL（如有）。",
+    userPrompt: t("ai.prompt.resultQuestion"),
   };
 }
 
@@ -279,25 +291,23 @@ export function buildSqlOptimizePrompt(
   error: DbError | null,
 ): { label: string; contextText: string; userPrompt: string } {
   const lines: string[] = [
-    `当前数据库：\`${database || "（未选择）"}\``,
+    t("ai.prompt.currentDb", { database: database || t("common.unselected") }),
     "",
-    "### 当前 SQL",
+    t("ai.prompt.currentSql"),
     "```sql",
     truncate(sql.trim(), MAX_SQL_CHARS),
     "```",
   ];
   if (error) {
-    lines.push("", `### 执行报错\n${error.code ? `[${error.code}] ` : ""}${error.message}`);
+    lines.push("", `${t("ai.prompt.execError")}\n${error.code ? `[${error.code}] ` : ""}${error.message}`);
   }
   const relevantSchema = extractRelevantSchema(sql, schema);
   if (relevantSchema) {
-    lines.push("", "### 相关表结构", relevantSchema);
+    lines.push("", t("ai.prompt.relatedSchema"), relevantSchema);
   }
   return {
-    label: error ? "SQL 报错排查" : "SQL 优化建议",
+    label: error ? t("ai.prompt.labelSqlError") : t("ai.prompt.labelSqlOptimize"),
     contextText: lines.join("\n"),
-    userPrompt: error
-      ? "请排查以上 SQL 的报错原因，并给出可直接执行的修复版 SQL。"
-      : "请评审以上 SQL 的正确性、可读性与性能风险（如索引命中、全表扫描、N+1、分页问题），并给出优化后的 SQL。",
+    userPrompt: error ? t("ai.prompt.sqlErrorQuestion") : t("ai.prompt.sqlOptimizeQuestion"),
   };
 }

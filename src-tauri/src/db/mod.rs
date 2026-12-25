@@ -22,6 +22,7 @@ use sqlx::{
 use tokio::sync::RwLock;
 
 use crate::error::DbError;
+use crate::i18n::{is_en, tr};
 
 /// Largest page [`fetch_table_page`] hands out.
 pub const MAX_PAGE_ROWS: u64 = 1000;
@@ -199,7 +200,7 @@ impl AppState {
             .await
             .get(session_id)
             .cloned()
-            .ok_or_else(|| DbError::new("会话已失效，请重新连接"))
+            .ok_or_else(|| DbError::new(tr("会话已失效，请重新连接", "Session expired. Please reconnect.")))
     }
 
     pub fn register_transfer(&self, task_id: &str) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
@@ -234,10 +235,10 @@ fn connect_options(params: &ConnectParams) -> Result<MySqlConnectOptions, DbErro
     let host = params.host.trim();
     let user = params.user.trim();
     if host.is_empty() {
-        return Err(DbError::new("主机不能为空"));
+        return Err(DbError::new(tr("主机不能为空", "Host cannot be empty")));
     }
     if user.is_empty() {
-        return Err(DbError::new("用户名不能为空"));
+        return Err(DbError::new(tr("用户名不能为空", "User cannot be empty")));
     }
 
     let ssl_mode = match params.ssl_mode {
@@ -275,10 +276,17 @@ async fn probe_connection(
     match tokio::time::timeout(CONNECT_TIMEOUT, MySqlConnection::connect_with(options)).await {
         Ok(Ok(connection)) => Ok(connection),
         Ok(Err(error)) => Err(error.into()),
-        Err(_) => Err(DbError::new(format!(
-            "连接 {host}:{port} 超过 {} 秒没有响应",
-            CONNECT_TIMEOUT.as_secs()
-        ))),
+        Err(_) => Err(DbError::new(if is_en() {
+            format!(
+                "Connection to {host}:{port} timed out after {} seconds",
+                CONNECT_TIMEOUT.as_secs()
+            )
+        } else {
+            format!(
+                "连接 {host}:{port} 超过 {} 秒没有响应",
+                CONNECT_TIMEOUT.as_secs()
+            )
+        })),
     }
 }
 
@@ -289,7 +297,11 @@ pub async fn test_connection(params: ConnectParams) -> Result<String, DbError> {
         .fetch_one(&mut connection)
         .await?;
     let _ = connection.close().await;
-    Ok(format!("连接成功（MySQL {version}）"))
+    Ok(if is_en() {
+        format!("Connected (MySQL {version})")
+    } else {
+        format!("连接成功（MySQL {version}）")
+    })
 }
 
 pub async fn connect(state: &AppState, params: ConnectParams) -> Result<SessionInfo, DbError> {
@@ -449,7 +461,7 @@ pub async fn list_indexes(
     let mut indexes: Vec<IndexInfo> = Vec::new();
     for row in &rows {
         let name = text_cell(row, 0)?;
-        let column = opt_text_cell(row, 2)?.unwrap_or_else(|| "(表达式)".to_string());
+        let column = opt_text_cell(row, 2)?.unwrap_or_else(|| tr("(表达式)", "(expression)").to_string());
         let column_label = match opt_count_cell(row, 3)? {
             Some(sub_part) if sub_part > 0 => format!("{column}({sub_part})"),
             _ => column,
@@ -501,7 +513,7 @@ fn build_filter_where(filters: &[FilterCondition]) -> Result<(String, String, Ve
     for (index, filter) in filters.iter().enumerate() {
         let column = filter.column.trim();
         if column.is_empty() {
-            return Err(DbError::new("筛选列名不能为空"));
+            return Err(DbError::new(tr("筛选列名不能为空", "Filter column cannot be empty")));
         }
         let op = filter.op.as_str();
         let (expr, display_expr) = match op {
@@ -516,7 +528,13 @@ fn build_filter_where(filters: &[FilterCondition]) -> Result<(String, String, Ve
                 format!("{} {op}", quote_ident(column)),
                 format!("{} {op}", quote_ident(column)),
             ),
-            _ => return Err(DbError::new(format!("不支持的筛选操作符：{op}"))),
+            _ => {
+                return Err(DbError::new(if is_en() {
+                    format!("Unsupported filter operator: {op}")
+                } else {
+                    format!("不支持的筛选操作符：{op}")
+                }));
+            }
         };
         if index == 0 {
             parts.push(expr);
@@ -642,7 +660,7 @@ pub async fn run_sql(
     let start = Instant::now();
     let sql = sql.trim();
     if sql.is_empty() {
-        return Err(DbError::new("请输入要执行的 SQL"));
+        return Err(DbError::new(tr("请输入要执行的 SQL", "Enter SQL to execute")));
     }
 
     let mut conn = pool.acquire().await?;
@@ -788,7 +806,7 @@ fn raw_text_cell(row: &MySqlRow, index: usize) -> Result<Option<String>, DbError
     }
     match <Vec<u8> as sqlx::Decode<MySql>>::decode(raw) {
         Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-        Err(_) => Err(DbError::new("无法读取文本元数据")),
+        Err(_) => Err(DbError::new(tr("无法读取文本元数据", "Unable to read text metadata"))),
     }
 }
 

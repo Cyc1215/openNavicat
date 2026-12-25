@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, toDbError } from "../api";
+import { useI18n } from "../i18n";
 import type { Cell, ConnectionProfile, DbError } from "../types";
 import type { ConnectionTreeState } from "./Sidebar";
 
@@ -43,6 +44,7 @@ export default function ConnectionInfo({
   onEdit,
   onNewConnection,
 }: Props) {
+  const { t } = useI18n();
   const session = tree.session;
   const sessionId = session?.sessionId ?? null;
   const [serverInfo, setServerInfo] = useState<ServerInfoState>({ status: "idle" });
@@ -75,12 +77,12 @@ export default function ConnectionInfo({
 
   const values = serverInfo.status === "done" ? serverInfo.values : null;
   const statusLabel = session
-    ? "已连接"
+    ? t("connInfo.connected")
     : tree.connecting
-      ? "连接中…"
+      ? t("connInfo.connecting")
       : tree.error
-        ? "连接失败（未连接）"
-        : "未连接";
+        ? t("connInfo.failed")
+        : t("connInfo.offline");
   const dotClass = session
     ? ""
     : tree.error
@@ -101,7 +103,9 @@ export default function ConnectionInfo({
           <div>
             <h2>{profile.name}</h2>
             <span className="conn-info-subtitle">
-              {session ? `数据库版本：${session.serverVersion}` : "MySQL / MariaDB 连接"}
+              {session
+                ? t("connInfo.dbVersionSubtitle", { version: session.serverVersion })
+                : t("connInfo.defaultSubtitle")}
             </span>
           </div>
         </div>
@@ -109,67 +113,71 @@ export default function ConnectionInfo({
         <div className="conn-status-row">
           <span className={`status-dot${dotClass}`} />
           <span>{statusLabel}</span>
-          {session && <span className="muted conn-status-extra">{session.databases.length} 个数据库</span>}
+          {session && (
+            <span className="muted conn-status-extra">
+              {t("connInfo.databaseCount", { count: session.databases.length })}
+            </span>
+          )}
         </div>
 
         {session && (
           <>
-            <h3 className="conn-section-title">服务器信息</h3>
+            <h3 className="conn-section-title">{t("connInfo.serverSection")}</h3>
             <dl className="conn-info-grid">
-              <dt>数据库版本</dt>
+              <dt>{t("connInfo.version")}</dt>
               <dd className="mono version-value">{text(values?.ver ?? session.serverVersion)}</dd>
               {values?.ver_comment != null && (
                 <>
-                  <dt>版本说明</dt>
+                  <dt>{t("connInfo.versionComment")}</dt>
                   <dd>{text(values.ver_comment)}</dd>
                 </>
               )}
-              <dt>服务端主机</dt>
+              <dt>{t("connInfo.serverHost")}</dt>
               <dd className="mono">
                 {values ? `${text(values.host_name)}:${text(values.srv_port)}` : `${profile.host}:${profile.port}`}
               </dd>
-              <dt>当前账号</dt>
+              <dt>{t("connInfo.currentUser")}</dt>
               <dd className="mono">{values ? text(values.cur_user) : `${profile.user}@${profile.host}`}</dd>
               {values && (
                 <>
-                  <dt>字符集 / 排序</dt>
+                  <dt>{t("connInfo.charsetCollation")}</dt>
                   <dd className="mono">
                     {text(values.char_set)} / {text(values.coll_name)}
                   </dd>
                 </>
               )}
-              <dt>当前数据库</dt>
-              <dd className="mono">{selectedDatabase || session.currentDatabase || "（未选择）"}</dd>
+              <dt>{t("connInfo.currentDb")}</dt>
+              <dd className="mono">{selectedDatabase || session.currentDatabase || t("common.unselected")}</dd>
             </dl>
-            {serverInfo.status === "loading" && <div className="status-line">正在读取服务器信息…</div>}
+            {serverInfo.status === "loading" && <div className="status-line">{t("connInfo.readingServerInfo")}</div>}
             {serverInfo.status === "error" && (
               <div className="error-box conn-info-error">{serverInfo.error.message}</div>
             )}
           </>
         )}
 
-        <h3 className="conn-section-title">连接配置</h3>
+        <h3 className="conn-section-title">{t("connInfo.configSection")}</h3>
         <dl className="conn-info-grid">
-          <dt>连接名</dt>
+          <dt>{t("connInfo.name")}</dt>
           <dd>{profile.name}</dd>
-          <dt>主机</dt>
+          <dt>{t("connInfo.host")}</dt>
           <dd className="mono">{profile.host}</dd>
-          <dt>端口</dt>
+          <dt>{t("connInfo.port")}</dt>
           <dd className="mono">{profile.port}</dd>
-          <dt>用户名</dt>
+          <dt>{t("connInfo.user")}</dt>
           <dd className="mono">{profile.user}</dd>
-          <dt>默认数据库</dt>
-          <dd className="mono">{profile.database || "（未指定）"}</dd>
-          <dt>SSL 模式</dt>
+          <dt>{t("connInfo.defaultDb")}</dt>
+          <dd className="mono">{profile.database || t("common.unspecified")}</dd>
+          <dt>{t("connInfo.sslMode")}</dt>
           <dd>
             {profile.sslMode === "disabled"
-              ? "禁用（Disabled）"
+              ? t("connInfo.sslDisabled")
               : profile.sslMode === "required"
-                ? "必需（Required）"
-                : "优先（Preferred）"}
+                ? t("connInfo.sslRequired")
+                : t("connInfo.sslPreferred")}
           </dd>
-          <dt>密码</dt>
-          <dd>{profile.password ? "••••••••" : "未保存"}</dd>
+          <dt>{t("connInfo.password")}</dt>
+          <dd>{profile.password ? "••••••••" : t("connInfo.passwordNotSaved")}</dd>
         </dl>
 
         {!session && tree.error && (
@@ -183,28 +191,26 @@ export default function ConnectionInfo({
           {session ? (
             <>
               <button className="primary" onClick={onOpenWorkspace}>
-                新建查询
+                {t("connInfo.newQuery")}
               </button>
               <button className="secondary-button" onClick={onDisconnect}>
-                断开连接
+                {t("common.disconnectFull")}
               </button>
             </>
           ) : (
             <button className="primary" disabled={tree.connecting} onClick={onConnect}>
-              {tree.connecting ? "连接中…" : "连接"}
+              {tree.connecting ? t("common.connecting") : t("common.connect")}
             </button>
           )}
           <button className="secondary-button" onClick={onEdit}>
-            编辑连接
+            {t("connInfo.editConnection")}
           </button>
           <button className="secondary-button" onClick={onNewConnection}>
-            新建连接
+            {t("connInfo.newConnection")}
           </button>
         </div>
         <p className="conn-info-tip">
-          {session
-            ? "提示：点击左侧数据库或表可直接浏览数据，双击连接名也可进入查询窗口。"
-            : "提示：双击左侧连接可直接连接并打开查询窗口。"}
+          {session ? t("connInfo.tipConnected") : t("connInfo.tipOffline")}
         </p>
       </div>
     </main>

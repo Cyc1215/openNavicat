@@ -1,6 +1,8 @@
 import type { ColumnInfo } from "../types";
+import { useI18n } from "../i18n";
 
 export default function ColumnsTable({ columns }: { columns: ColumnInfo[] }) {
+  const { t } = useI18n();
   return (
     <div className="grid-scroll">
       <table className="grid structure">
@@ -17,13 +19,13 @@ export default function ColumnsTable({ columns }: { columns: ColumnInfo[] }) {
         <thead>
           <tr>
             <th>#</th>
-            <th>列名</th>
-            <th>类型</th>
-            <th>可空</th>
-            <th>键</th>
-            <th>默认值</th>
-            <th>额外</th>
-            <th>注释</th>
+            <th>{t("columns.name")}</th>
+            <th>{t("columns.type")}</th>
+            <th>{t("columns.nullable")}</th>
+            <th>{t("columns.key")}</th>
+            <th>{t("columns.default")}</th>
+            <th>{t("columns.extra")}</th>
+            <th>{t("columns.comment")}</th>
           </tr>
         </thead>
         <tbody>
@@ -32,7 +34,7 @@ export default function ColumnsTable({ columns }: { columns: ColumnInfo[] }) {
               <td className="numeric">{column.ordinal}</td>
               <td title={column.name}>{column.name}</td>
               <td title={column.columnType}>{column.columnType}</td>
-              <td>{column.nullable ? "是" : "否"}</td>
+              <td>{column.nullable ? t("common.yes") : t("common.no")}</td>
               <td title={column.key}>{column.key}</td>
               <td
                 className={column.defaultValue === null ? "null" : undefined}

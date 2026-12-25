@@ -3,6 +3,7 @@ import CodeMirror from "@uiw/react-codemirror";
 import { MySQL, sql } from "@codemirror/lang-sql";
 import { api, toDbError } from "../api";
 import { toConnectParams } from "../connections";
+import { useI18n, type MessageKey } from "../i18n";
 import type { ConnectionProfile, SchemaDiffKind, TableDiff } from "../types";
 
 const SYSTEM_DBS = new Set(["information_schema", "mysql", "performance_schema", "sys"]);
@@ -14,11 +15,11 @@ function defaultDatabase(profile: ConnectionProfile, databases: string[], prefer
   return databases.find((db) => !SYSTEM_DBS.has(db)) ?? databases[0] ?? "";
 }
 
-const KIND_LABEL: Record<SchemaDiffKind, string> = {
-  create: "新增表",
-  alter: "结构不同",
-  drop: "目标多余",
-  same: "一致",
+const KIND_LABEL_KEY: Record<SchemaDiffKind, MessageKey> = {
+  create: "sync.kind.create",
+  alter: "sync.kind.alter",
+  drop: "sync.kind.drop",
+  same: "sync.kind.same",
 };
 
 type RowStatus = { state: "running" | "ok" | "error"; message?: string };
@@ -36,6 +37,7 @@ export default function StructureSyncModal({
   initialSourceDatabase,
   onClose,
 }: Props) {
+  const { t } = useI18n();
   const initialSource = profiles.find((p) => p.id === initialSourceProfileId) ?? profiles[0];
   const initialTarget =
     profiles.find((p) => p.id !== initialSource?.id) ?? initialSource;
@@ -102,7 +104,7 @@ export default function StructureSyncModal({
         );
       })
       .catch((reason) => {
-        if (!cancelled) setEndpointError(`源连接失败：${toDbError(reason).message}`);
+        if (!cancelled) setEndpointError(t("sync.sourceConnFailed", { message: toDbError(reason).message }));
       });
     return () => {
       cancelled = true;
@@ -124,7 +126,7 @@ export default function StructureSyncModal({
         );
       })
       .catch((reason) => {
-        if (!cancelled) setEndpointError(`目标连接失败：${toDbError(reason).message}`);
+        if (!cancelled) setEndpointError(t("sync.targetConnFailed", { message: toDbError(reason).message }));
       });
     return () => {
       cancelled = true;
@@ -152,11 +154,11 @@ export default function StructureSyncModal({
 
   async function handleCompare() {
     if (!sourceProfile || !targetProfile) {
-      setError("请选择源连接和目标连接");
+      setError(t("sync.errorSelectConnections"));
       return;
     }
     if (!sourceDb || !targetDb) {
-      setError("请选择源数据库和目标数据库");
+      setError(t("sync.errorSelectDatabases"));
       return;
     }
     setComparing(true);
@@ -180,7 +182,7 @@ export default function StructureSyncModal({
       const firstDiff = list.find((item) => item.kind !== "same") ?? list[0] ?? null;
       setSelectedTable(firstDiff?.name ?? null);
       if (list.every((item) => item.kind === "same")) {
-        setSummary("两个数据库的表结构一致");
+        setSummary(t("sync.summarySame"));
       }
     } catch (reason) {
       setDiffs(null);
@@ -195,7 +197,7 @@ export default function StructureSyncModal({
     const targets = diffs.filter((item) => checked[item.name] && item.statements.length > 0);
     if (targets.length === 0) return;
     if (targets.some((item) => item.kind === "drop")) {
-      if (!window.confirm("所选内容包含删除表（DROP TABLE），目标表及其数据将被删除且不可恢复。确定继续吗？")) {
+      if (!window.confirm(t("sync.confirmDrop"))) {
         return;
       }
     }
@@ -224,7 +226,7 @@ export default function StructureSyncModal({
         for (let i = 0; i < item.statements.length; i += 1) {
           const outcome = outcomes[cursor++];
           if (!outcome.ok && !failure) {
-            failure = outcome.error ?? "执行失败";
+            failure = outcome.error ?? t("sync.execFailed");
           }
         }
         nextStatus[item.name] = failure
@@ -236,8 +238,8 @@ export default function StructureSyncModal({
       const failCount = targets.length - okCount;
       setSummary(
         failCount === 0
-          ? `同步完成：${okCount} 张表已同步`
-          : `同步结束：成功 ${okCount} 张，失败 ${failCount} 张`,
+          ? t("sync.summaryDone", { ok: okCount })
+          : t("sync.summaryPartial", { ok: okCount, fail: failCount }),
       );
     } catch (reason) {
       const message = toDbError(reason).message;
@@ -281,23 +283,23 @@ export default function StructureSyncModal({
   }
 
   const previewPlaceholder = !selectedDiff
-    ? "点击上方表格中的行查看将要执行的 SQL"
+    ? t("sync.previewEmpty")
     : selectedDiff.kind === "same"
-      ? "该表结构一致，无需同步"
+      ? t("sync.previewSame")
       : "";
   const activePreviewSql = previewSql(selectedDiff);
 
   if (profiles.length === 0) {
     return (
       <div className="modal-backdrop">
-        <div className="conn-modal sync-modal sync-modal-empty" role="dialog" aria-label="结构同步">
+        <div className="conn-modal sync-modal sync-modal-empty" role="dialog" aria-label={t("sync.title")}>
           <div className="modal-title">
-            <span>结构同步</span>
-            <button type="button" className="modal-x" onClick={onClose} aria-label="关闭">
+            <span>{t("sync.title")}</span>
+            <button type="button" className="modal-x" onClick={onClose} aria-label={t("common.close")}>
               ×
             </button>
           </div>
-          <div className="sync-body">还没有保存的连接，请先在主窗口新建连接后再使用结构同步。</div>
+          <div className="sync-body">{t("sync.noProfiles")}</div>
         </div>
       </div>
     );
@@ -305,10 +307,10 @@ export default function StructureSyncModal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="conn-modal sync-modal" role="dialog" aria-label="结构同步">
+      <div className="conn-modal sync-modal" role="dialog" aria-label={t("sync.title")}>
         <div className="modal-title">
-          <span>结构同步</span>
-          <button type="button" className="modal-x" onClick={onClose} disabled={applying} aria-label="关闭">
+          <span>{t("sync.title")}</span>
+          <button type="button" className="modal-x" onClick={onClose} disabled={applying} aria-label={t("common.close")}>
             ×
           </button>
         </div>
@@ -316,9 +318,9 @@ export default function StructureSyncModal({
         <div className="sync-body">
           <div className="sync-endpoints">
             <div className="sync-endpoint-box">
-              <div className="sync-endpoint-title">源</div>
+              <div className="sync-endpoint-title">{t("sync.source")}</div>
               <label>
-                <span>连接</span>
+                <span>{t("sync.connection")}</span>
                 <select
                   value={sourceProfileId}
                   disabled={busy}
@@ -337,7 +339,7 @@ export default function StructureSyncModal({
                 </select>
               </label>
               <label>
-                <span>数据库</span>
+                <span>{t("sync.database")}</span>
                 <select
                   value={sourceDb}
                   disabled={busy || sourceDbs.length === 0}
@@ -346,7 +348,7 @@ export default function StructureSyncModal({
                     invalidateResults();
                   }}
                 >
-                  {sourceDbs.length === 0 && <option value="">加载中…</option>}
+                  {sourceDbs.length === 0 && <option value="">{t("common.loading")}</option>}
                   {sourceDbs.map((db) => (
                     <option key={db} value={db}>
                       {db}
@@ -359,7 +361,7 @@ export default function StructureSyncModal({
             <button
               type="button"
               className="sync-swap"
-              title="交换源和目标"
+              title={t("sync.swapTitle")}
               disabled={busy}
               onClick={swapEndpoints}
             >
@@ -367,9 +369,9 @@ export default function StructureSyncModal({
             </button>
 
             <div className="sync-endpoint-box">
-              <div className="sync-endpoint-title">目标</div>
+              <div className="sync-endpoint-title">{t("sync.target")}</div>
               <label>
-                <span>连接</span>
+                <span>{t("sync.connection")}</span>
                 <select
                   value={targetProfileId}
                   disabled={busy}
@@ -388,7 +390,7 @@ export default function StructureSyncModal({
                 </select>
               </label>
               <label>
-                <span>数据库</span>
+                <span>{t("sync.database")}</span>
                 <select
                   value={targetDb}
                   disabled={busy || targetDbs.length === 0}
@@ -397,7 +399,7 @@ export default function StructureSyncModal({
                     invalidateResults();
                   }}
                 >
-                  {targetDbs.length === 0 && <option value="">加载中…</option>}
+                  {targetDbs.length === 0 && <option value="">{t("common.loading")}</option>}
                   {targetDbs.map((db) => (
                     <option key={db} value={db}>
                       {db}
@@ -413,8 +415,8 @@ export default function StructureSyncModal({
           <div className="sync-toolbar">
             <span className="sync-stats">
               {diffs
-                ? `共 ${diffs.length} 张表，已选 ${selectedCount} 张待同步`
-                : "选择源库和目标库后点击「比较」"}
+                ? t("sync.stats", { total: diffs.length, selected: selectedCount })
+                : t("sync.statsIdle")}
             </span>
             <label className="sync-only-diff">
               <input
@@ -422,7 +424,7 @@ export default function StructureSyncModal({
                 checked={onlyDiff}
                 onChange={(e) => setOnlyDiff(e.target.checked)}
               />
-              仅显示有差异的表
+              {t("sync.onlyDiff")}
             </label>
           </div>
 
@@ -436,12 +438,12 @@ export default function StructureSyncModal({
                       checked={allVisibleChecked}
                       disabled={syncableVisible.length === 0 || applying}
                       onChange={toggleAllVisible}
-                      title="全选 / 取消全选当前列表"
+                      title={t("sync.checkAllTitle")}
                     />
                   </th>
-                  <th>表名</th>
-                  <th className="sync-col-kind">差异</th>
-                  <th className="sync-col-status">同步状态</th>
+                  <th>{t("sync.colTable")}</th>
+                  <th className="sync-col-kind">{t("sync.colDiff")}</th>
+                  <th className="sync-col-status">{t("sync.colStatus")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -465,15 +467,15 @@ export default function StructureSyncModal({
                       </td>
                       <td className="mono sync-table-name">{item.name}</td>
                       <td>
-                        <span className={`diff-badge ${item.kind}`}>{KIND_LABEL[item.kind]}</span>
+                        <span className={`diff-badge ${item.kind}`}>{t(KIND_LABEL_KEY[item.kind])}</span>
                       </td>
                       <td className={`sync-status ${status?.state ?? ""}`} title={status?.message}>
                         {status
                           ? status.state === "running"
-                            ? "执行中…"
+                            ? t("common.executing")
                             : status.state === "ok"
-                              ? "成功"
-                              : "失败"
+                              ? t("common.success")
+                              : t("common.failed")
                           : "—"}
                       </td>
                     </tr>
@@ -482,7 +484,7 @@ export default function StructureSyncModal({
                 {visibleDiffs.length === 0 && (
                   <tr>
                     <td colSpan={4} className="sync-empty">
-                      {comparing ? "正在比较表结构…" : diffs ? "没有表结构差异" : "尚未比较"}
+                      {comparing ? t("sync.comparing") : diffs ? t("sync.noDiff") : t("sync.notCompared")}
                     </td>
                   </tr>
                 )}
@@ -526,7 +528,7 @@ export default function StructureSyncModal({
 
         <div className="modal-footer">
           <button type="button" className="secondary-button" onClick={onClose} disabled={applying}>
-            关闭
+            {t("common.close")}
           </button>
           <div className="footer-right">
             <button
@@ -535,7 +537,7 @@ export default function StructureSyncModal({
               disabled={busy || !sourceDb || !targetDb}
               onClick={handleCompare}
             >
-              {comparing ? "比较中…" : "比较"}
+              {comparing ? t("sync.comparingBtn") : t("sync.compare")}
             </button>
             <button
               type="button"
@@ -543,7 +545,7 @@ export default function StructureSyncModal({
               disabled={busy || selectedCount === 0}
               onClick={handleApply}
             >
-              {applying ? "同步中…" : `同步所选 (${selectedCount})`}
+              {applying ? t("sync.syncingBtn") : t("sync.syncSelected", { count: selectedCount })}
             </button>
           </div>
         </div>

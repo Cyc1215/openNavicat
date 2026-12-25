@@ -8,6 +8,7 @@ use sqlx::{AssertSqlSafe, MySqlPool};
 
 use super::{opt_text_cell, quote_ident, text_cell};
 use crate::error::DbError;
+use crate::i18n::{is_en, tr};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,10 +29,18 @@ pub struct DatabaseMeta {
 fn validate_ident_name(name: &str, label: &str) -> Result<String, DbError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err(DbError::new(format!("{label}不能为空")));
+        return Err(DbError::new(if is_en() {
+            format!("{label} cannot be empty")
+        } else {
+            format!("{label}不能为空")
+        }));
     }
     if trimmed.contains('\0') {
-        return Err(DbError::new(format!("{label}不能包含空字符")));
+        return Err(DbError::new(if is_en() {
+            format!("{label} cannot contain null characters")
+        } else {
+            format!("{label}不能包含空字符")
+        }));
     }
     Ok(trimmed.to_string())
 }
@@ -39,13 +48,21 @@ fn validate_ident_name(name: &str, label: &str) -> Result<String, DbError> {
 fn validate_mysql_token(value: &str, label: &str) -> Result<String, DbError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(DbError::new(format!("{label}不能为空")));
+        return Err(DbError::new(if is_en() {
+            format!("{label} cannot be empty")
+        } else {
+            format!("{label}不能为空")
+        }));
     }
     if !trimmed
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     {
-        return Err(DbError::new(format!("非法的{label}：{trimmed}")));
+        return Err(DbError::new(if is_en() {
+            format!("Invalid {label}: {trimmed}")
+        } else {
+            format!("非法的{label}：{trimmed}")
+        }));
     }
     Ok(trimmed.to_string())
 }
@@ -62,12 +79,12 @@ pub fn build_create_database_sql(
     charset: Option<&str>,
     collation: Option<&str>,
 ) -> Result<String, DbError> {
-    let name = validate_ident_name(name, "数据库名")?;
+    let name = validate_ident_name(name, tr("数据库名", "Database name"))?;
     let mut sql = format!("CREATE DATABASE {}", quote_ident(&name));
-    if let Some(cs) = opt_token(charset, "字符集")? {
+    if let Some(cs) = opt_token(charset, tr("字符集", "charset"))? {
         sql.push_str(&format!(" CHARACTER SET {cs}"));
     }
-    if let Some(co) = opt_token(collation, "排序规则")? {
+    if let Some(co) = opt_token(collation, tr("排序规则", "collation"))? {
         sql.push_str(&format!(" COLLATE {co}"));
     }
     Ok(sql)
@@ -78,11 +95,14 @@ pub fn build_alter_database_sql(
     charset: Option<&str>,
     collation: Option<&str>,
 ) -> Result<String, DbError> {
-    let name = validate_ident_name(name, "数据库名")?;
-    let cs = opt_token(charset, "字符集")?;
-    let co = opt_token(collation, "排序规则")?;
+    let name = validate_ident_name(name, tr("数据库名", "Database name"))?;
+    let cs = opt_token(charset, tr("字符集", "charset"))?;
+    let co = opt_token(collation, tr("排序规则", "collation"))?;
     if cs.is_none() && co.is_none() {
-        return Err(DbError::new("请至少选择字符集或排序规则"));
+        return Err(DbError::new(tr(
+            "请至少选择字符集或排序规则",
+            "Select at least a charset or collation",
+        )));
     }
     let mut sql = format!("ALTER DATABASE {}", quote_ident(&name));
     if let Some(cs) = cs {
@@ -95,7 +115,7 @@ pub fn build_alter_database_sql(
 }
 
 pub fn build_drop_database_sql(name: &str) -> Result<String, DbError> {
-    let name = validate_ident_name(name, "数据库名")?;
+    let name = validate_ident_name(name, tr("数据库名", "Database name"))?;
     Ok(format!("DROP DATABASE {}", quote_ident(&name)))
 }
 
@@ -104,11 +124,14 @@ pub fn build_rename_table_sql(
     table: &str,
     new_name: &str,
 ) -> Result<String, DbError> {
-    let database = validate_ident_name(database, "数据库名")?;
-    let table = validate_ident_name(table, "原表名")?;
-    let new_name = validate_ident_name(new_name, "新表名")?;
+    let database = validate_ident_name(database, tr("数据库名", "Database name"))?;
+    let table = validate_ident_name(table, tr("原表名", "Original table name"))?;
+    let new_name = validate_ident_name(new_name, tr("新表名", "New table name"))?;
     if table == new_name {
-        return Err(DbError::new("新表名与原表名相同"));
+        return Err(DbError::new(tr(
+            "新表名与原表名相同",
+            "New table name matches the original name",
+        )));
     }
     Ok(format!(
         "RENAME TABLE {}.{} TO {}.{}",
@@ -120,8 +143,8 @@ pub fn build_rename_table_sql(
 }
 
 pub fn build_empty_table_sql(database: &str, table: &str) -> Result<String, DbError> {
-    let database = validate_ident_name(database, "数据库名")?;
-    let table = validate_ident_name(table, "表名")?;
+    let database = validate_ident_name(database, tr("数据库名", "Database name"))?;
+    let table = validate_ident_name(table, tr("表名", "Table name"))?;
     Ok(format!(
         "DELETE FROM {}.{}",
         quote_ident(&database),
@@ -130,8 +153,8 @@ pub fn build_empty_table_sql(database: &str, table: &str) -> Result<String, DbEr
 }
 
 pub fn build_truncate_table_sql(database: &str, table: &str) -> Result<String, DbError> {
-    let database = validate_ident_name(database, "数据库名")?;
-    let table = validate_ident_name(table, "表名")?;
+    let database = validate_ident_name(database, tr("数据库名", "Database name"))?;
+    let table = validate_ident_name(table, tr("表名", "Table name"))?;
     Ok(format!(
         "TRUNCATE TABLE {}.{}",
         quote_ident(&database),
@@ -140,8 +163,8 @@ pub fn build_truncate_table_sql(database: &str, table: &str) -> Result<String, D
 }
 
 pub fn build_drop_table_sql(database: &str, table: &str, is_view: bool) -> Result<String, DbError> {
-    let database = validate_ident_name(database, "数据库名")?;
-    let table = validate_ident_name(table, "表名")?;
+    let database = validate_ident_name(database, tr("数据库名", "Database name"))?;
+    let table = validate_ident_name(table, tr("表名", "Table name"))?;
     let keyword = if is_view { "VIEW" } else { "TABLE" };
     Ok(format!(
         "DROP {keyword} {}.{}",
@@ -156,11 +179,14 @@ pub fn build_duplicate_table_sql(
     new_table: &str,
     include_data: bool,
 ) -> Result<(String, Option<String>), DbError> {
-    let database = validate_ident_name(database, "数据库名")?;
-    let source_table = validate_ident_name(source_table, "源表名")?;
-    let new_table = validate_ident_name(new_table, "新表名")?;
+    let database = validate_ident_name(database, tr("数据库名", "Database name"))?;
+    let source_table = validate_ident_name(source_table, tr("源表名", "Source table name"))?;
+    let new_table = validate_ident_name(new_table, tr("新表名", "New table name"))?;
     if source_table == new_table {
-        return Err(DbError::new("新表名不能与源表名相同"));
+        return Err(DbError::new(tr(
+            "新表名不能与源表名相同",
+            "New table name cannot match the source table name",
+        )));
     }
     let db = quote_ident(&database);
     let src = quote_ident(&source_table);
@@ -228,7 +254,11 @@ pub async fn get_database_info(pool: &MySqlPool, database: &str) -> Result<Datab
             charset: opt_text_cell(&row, 1)?,
             collation: opt_text_cell(&row, 2)?,
         }),
-        None => Err(DbError::new(format!("数据库不存在：{database}"))),
+        None => Err(DbError::new(if is_en() {
+            format!("Database not found: {database}")
+        } else {
+            format!("数据库不存在：{database}")
+        })),
     }
 }
 

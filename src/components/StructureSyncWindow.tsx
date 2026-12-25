@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api";
 import { loadProfiles } from "../connections";
+import { useI18n } from "../i18n";
 import { applySettings, loadSettings } from "../settings";
 import StructureSyncModal from "./StructureSyncModal";
 
 export default function StructureSyncWindow() {
   const [profiles, setProfiles] = useState(loadProfiles);
+  const { t } = useI18n();
 
   useEffect(() => {
     applySettings(loadSettings());
@@ -20,6 +23,12 @@ export default function StructureSyncWindow() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
+
+  useEffect(() => {
+    const title = t("app.syncWindowTitle");
+    document.title = title;
+    void getCurrentWindow().setTitle(title).catch(() => undefined);
+  }, [t]);
 
   return (
     <div className="sync-window-host">

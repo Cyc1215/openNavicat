@@ -13,6 +13,7 @@ import {
   buildSqlOptimizePrompt,
   buildSummaryPrompt,
 } from "../ai/summarize";
+import { formatLocaleNumber, t as translateGlobal, useI18n } from "../i18n";
 import type {
   AiSettings,
   ColumnInfo,
@@ -463,7 +464,7 @@ export function templateSql(database: string, table: string): string {
 }
 
 function formatTotal(total: number | string): string {
-  return typeof total === "string" ? total : total.toLocaleString("zh-CN");
+  return typeof total === "string" ? total : formatLocaleNumber(total);
 }
 
 function pageCount(total: number | string): number {
@@ -472,24 +473,38 @@ function pageCount(total: number | string): number {
 
 function describeResult(result: QueryResult | TablePage): string {
   if ("totalRows" in result) {
-    return `耗时 ${result.elapsedMs} ms · 共 ${formatTotal(result.totalRows)} 行`;
+    return translateGlobal("workspace.elapsedAndTotal", {
+      ms: result.elapsedMs,
+      total: formatTotal(result.totalRows),
+    });
   }
-  const parts = [`耗时 ${result.elapsedMs} ms`];
+  const parts = [translateGlobal("workspace.elapsedMs", { ms: result.elapsedMs })];
   if (result.rowsAffected !== null) {
-    parts.push(`影响 ${result.rowsAffected.toLocaleString("zh-CN")} 行`);
-    if (result.lastInsertId) parts.push(`自增 ID ${result.lastInsertId}`);
+    parts.push(
+      translateGlobal("workspace.rowsAffected", {
+        count: formatLocaleNumber(result.rowsAffected),
+      }),
+    );
+    if (result.lastInsertId) {
+      parts.push(translateGlobal("workspace.lastInsertId", { id: result.lastInsertId }));
+    }
   } else {
-    parts.push(`已取回 ${result.rows.length.toLocaleString("zh-CN")} 行`);
+    parts.push(
+      translateGlobal("workspace.rowsFetched", {
+        count: formatLocaleNumber(result.rows.length),
+      }),
+    );
   }
   return parts.join(" · ");
 }
 
 function Status<T>({ load, describe }: { load: Load<T>; describe: (data: T) => string }) {
+  const { t } = useI18n();
   switch (load.status) {
     case "idle":
-      return <div className="status-line">就绪</div>;
+      return <div className="status-line">{t("common.ready")}</div>;
     case "loading":
-      return <div className="status-line">加载中…</div>;
+      return <div className="status-line">{t("common.loading")}</div>;
     case "error":
       return (
         <div className="error-box">
@@ -543,6 +558,7 @@ export default function SessionWorkspace({
   onTruncateTable,
   onDropTable,
 }: Props) {
+  const { t } = useI18n();
   const nextIdRef = useRef(2);
   const sessionMap = new Map(sessions.map((entry) => [entry.profileId, entry]));
   const connectedProfiles = sessions.map((entry) => ({
@@ -562,7 +578,7 @@ export default function SessionWorkspace({
       kind: "sql",
       profileId,
       database,
-      title: "查询",
+      title: "",
       initialSql: sqlText,
     };
   }
@@ -614,7 +630,7 @@ export default function SessionWorkspace({
         kind: "sql",
         profileId: initialProfileId,
         database: initialDb,
-        title: "查询",
+        title: "",
         initialSql: viewRequest.sql ?? "",
       };
       return { tabs: [first], activeTabId: first.id };
@@ -904,14 +920,14 @@ export default function SessionWorkspace({
             <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
             <path d="M2.5 6h11M6 6v7.5" />
           </svg>
-          <span>对象</span>
+          <span>{t("workspace.objectsTab")}</span>
         </div>
         {canScrollLeft && (
           <button
             type="button"
             className="tab-scroll-btn"
-            title="向左滚动标签"
-            aria-label="向左滚动标签"
+            title={t("workspace.scrollLeft")}
+            aria-label={t("workspace.scrollLeft")}
             onClick={() => scrollTabs(-1)}
           >
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -924,10 +940,11 @@ export default function SessionWorkspace({
             const dragClass = mainTabReorder.getItemDragClass(tab.id);
             const connName = sessionMap.get(tab.profileId)?.name ?? "";
             const connColor = connectionColor(tab.profileId);
+            const displayTitle = tab.kind === "sql" ? t("workspace.queryTab") : tab.title;
             const tooltipBase =
               tab.kind === "table"
                 ? `${tab.database}.${tab.table}`
-                : `${tab.database ? `${tab.database} · ` : ""}${tab.title}`;
+                : `${tab.database ? `${tab.database} · ` : ""}${displayTitle}`;
             const tooltip = connName ? `${connName} · ${tooltipBase}` : tooltipBase;
             return (
               <div
@@ -961,10 +978,10 @@ export default function SessionWorkspace({
                     <path d="M2.5 6h11M6 6v7.5" />
                   </svg>
                 )}
-                <span className="tab-title">{tab.title}</span>
+                <span className="tab-title">{displayTitle}</span>
                 <button
                   className="tab-close"
-                  aria-label="关闭标签"
+                  aria-label={t("workspace.closeTab")}
                   onClick={(event) => {
                     event.stopPropagation();
                     closeTab(tab.id);
@@ -980,8 +997,8 @@ export default function SessionWorkspace({
           <button
             type="button"
             className="tab-scroll-btn"
-            title="向右滚动标签"
-            aria-label="向右滚动标签"
+            title={t("workspace.scrollRight")}
+            aria-label={t("workspace.scrollRight")}
             onClick={() => scrollTabs(1)}
           >
             <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -993,9 +1010,9 @@ export default function SessionWorkspace({
 
       {!activeTab && !objectsActive && (
         <div className="tabs-empty">
-          <p className="muted">所有标签页已关闭</p>
+          <p className="muted">{t("workspace.allTabsClosed")}</p>
           <button className="primary" onClick={addEmptySqlTab}>
-            + 新建查询
+            {t("workspace.newQuery")}
           </button>
         </div>
       )}
@@ -1113,7 +1130,7 @@ export default function SessionWorkspace({
                 setTabMenu(null);
               }}
             >
-              关闭
+              {t("workspace.tabMenu.close")}
             </button>
           )}
           <button
@@ -1122,7 +1139,7 @@ export default function SessionWorkspace({
               setTabMenu(null);
             }}
           >
-            关闭其他选项卡
+            {t("workspace.tabMenu.closeOthers")}
           </button>
           <button
             onClick={() => {
@@ -1130,7 +1147,7 @@ export default function SessionWorkspace({
               setTabMenu(null);
             }}
           >
-            全部关闭
+            {t("workspace.tabMenu.closeAll")}
           </button>
         </div>
       )}
@@ -1163,6 +1180,7 @@ function SqlTabPane({
   aiSettings: AiSettings;
   onOpenAiSettings: () => void;
 }) {
+  const { t, formatNumber } = useI18n();
   const [schema, setSchema] = useState<Record<string, string[]>>({});
   const [sql, setSql] = useState(initialSql);
 
@@ -1278,8 +1296,8 @@ function SqlTabPane({
             sql: statements[index],
             info:
               result.columns.length > 0
-                ? `返回行数：${result.rows.length.toLocaleString("zh-CN")}`
-                : `影响行数：${(result.rowsAffected ?? 0).toLocaleString("zh-CN")}`,
+                ? t("workspace.batchReturned", { count: formatNumber(result.rows.length) })
+                : t("workspace.batchAffected", { count: formatNumber(result.rowsAffected ?? 0) }),
             elapsedMs: result.elapsedMs,
             failed: false,
           });
@@ -1297,11 +1315,11 @@ function SqlTabPane({
           setResultTab("summary");
           const prefix =
             total > 1
-              ? `第 ${index + 1}/${total} 条执行失败，后续已停止（前 ${index} 条已生效，非事务回滚）`
-              : "执行失败";
+              ? t("workspace.batchFailPrefix", { index: index + 1, total, done: index })
+              : t("workspace.execFailed");
           setSqlLoad({
             status: "error",
-            error: { message: `${prefix}：${dbError.message}`, code: dbError.code },
+            error: { message: `${prefix}: ${dbError.message}`, code: dbError.code },
           });
           return;
         }
@@ -1425,7 +1443,7 @@ function SqlTabPane({
             className="editor-splitter"
             role="separator"
             aria-orientation="horizontal"
-            title="拖拽调整编辑器高度（双击恢复默认 1/2）"
+            title={t("workspace.editorSplitterTitle")}
             onPointerDown={startEditorDrag}
             onDoubleClick={() => setCustomHeight(null)}
           />
@@ -1436,7 +1454,7 @@ function SqlTabPane({
                   className={resultTab === "summary" || !activeResultSet ? "active" : ""}
                   onClick={() => setResultTab("summary")}
                 >
-                  摘要
+                  {t("workspace.summaryTab")}
                 </button>
                 {resultSets.map((item, idx) => {
                   const dragClass = resultTabReorder.getItemDragClass(item.id);
@@ -1456,7 +1474,9 @@ function SqlTabPane({
                         );
                       }}
                     >
-                      {resultSets.length > 1 ? `结果 ${item.id + 1}` : "结果"}
+                      {resultSets.length > 1
+                        ? t("workspace.resultTabIndex", { index: item.id + 1 })
+                        : t("workspace.resultTab")}
                     </button>
                   );
                 })}
@@ -1467,10 +1487,10 @@ function SqlTabPane({
                   className="ai-trigger-btn"
                   style={{ marginLeft: "auto" }}
                   onClick={() => triggerAi(activeResultSet ? "result" : "summary")}
-                  title="使用 DeepSeek 分析当前摘要或执行结果"
+                  title={t("workspace.aiAnalyzeBtnTitle")}
                 >
                   <span className="ai-spark">✦</span>
-                  {activeResultSet ? "AI 分析结果" : "AI 分析摘要"}
+                  {activeResultSet ? t("workspace.aiAnalyzeResult") : t("workspace.aiAnalyzeSummary")}
                 </button>
               )}
             </div>
@@ -1514,34 +1534,38 @@ function SqlTabPane({
             </>
           ) : (
             <div className="empty-state" style={{ flex: 1 }}>
-              {sqlLoad.status === "loading" ? "正在运行 SQL…" : "在上方输入 SQL 后按 Ctrl+Enter 运行"}
+              {sqlLoad.status === "loading" ? t("workspace.runningSql") : t("workspace.emptySqlHint")}
             </div>
           )}
           <div className="data-bottom-bar">
             <div className="status-line">
               {sqlLoad.status === "loading"
-                ? "运行中…"
+                ? t("workspace.running")
                 : sqlLoad.status === "error"
-                  ? "运行失败"
+                  ? t("workspace.runFailed")
                   : activeResultSet
                     ? batchRows.length > 1
-                      ? `已运行 ${batchRows.length} 条语句 · ${resultSets.length > 1 ? `结果 ${activeResultSet.id + 1}/${resultSets.length} · ` : ""}${describeResult(activeResultSet.result)}`
+                      ? `${t("workspace.ranStatements", { count: batchRows.length })} · ${
+                          resultSets.length > 1
+                            ? `${t("workspace.resultProgress", { index: activeResultSet.id + 1, total: resultSets.length })} · `
+                            : ""
+                        }${describeResult(activeResultSet.result)}`
                       : describeResult(activeResultSet.result)
                     : sqlLoad.status === "done"
                       ? batchRows.length > 1
-                        ? `已运行 ${batchRows.length} 条语句 · ${describeResult(sqlLoad.data)}`
+                        ? `${t("workspace.ranStatements", { count: batchRows.length })} · ${describeResult(sqlLoad.data)}`
                         : describeResult(sqlLoad.data)
-                      : "就绪"}
+                      : t("common.ready")}
             </div>
             {aiSettings.enabled && (
               <button
                 type="button"
                 className={`ai-trigger-btn${aiOpen ? " active" : ""}`}
                 onClick={handleSmartAnalyze}
-                title="打开 AI 分析面板（DeepSeek）"
+                title={t("workspace.aiAssistantTitle")}
               >
                 <span className="ai-spark">✦</span>
-                AI 助手
+                {t("workspace.aiAssistant")}
               </button>
             )}
           </div>
@@ -1573,6 +1597,7 @@ function formatSqlSeconds(ms: number): string {
 }
 
 function BatchSummaryTable({ rows }: { rows: SqlBatchRow[] }) {
+  const { t } = useI18n();
   return (
     <div className="grid-scroll">
       <table className="grid batch-summary-table">
@@ -1583,9 +1608,9 @@ function BatchSummaryTable({ rows }: { rows: SqlBatchRow[] }) {
         </colgroup>
         <thead>
           <tr>
-            <th>查询</th>
-            <th>信息</th>
-            <th>查询时间</th>
+            <th>{t("workspace.batch.colSql")}</th>
+            <th>{t("workspace.batch.colInfo")}</th>
+            <th>{t("workspace.batch.colTime")}</th>
           </tr>
         </thead>
         <tbody>
@@ -1621,6 +1646,7 @@ function TableTabPane({
   tableTabRequest: { tab: TableTab; nonce: number } | null;
   refreshSignal: string;
 }) {
+  const { t } = useI18n();
   const [tableTab, setTableTab] = useState<TableTab>(initialTableTab);
   const [page, setPage] = useState(0);
   const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
@@ -1797,19 +1823,19 @@ function TableTabPane({
             className={tableTab === "data" ? "active" : ""}
             onClick={() => setTableTab("data")}
           >
-            数据
+            {t("workspace.table.tabData")}
           </button>
           <button
             className={tableTab === "structure" ? "active" : ""}
             onClick={() => setTableTab("structure")}
           >
-            结构
+            {t("workspace.table.tabStructure")}
           </button>
           <button
             className={tableTab === "index" ? "active" : ""}
             onClick={() => setTableTab("index")}
           >
-            索引
+            {t("workspace.table.tabIndex")}
           </button>
         </div>
         {tableTab === "data" && (
@@ -1817,7 +1843,7 @@ function TableTabPane({
             className={`filter-toggle${filterOpen || appliedFilters.length > 0 ? " active" : ""}`}
             onClick={toggleFilterPanel}
           >
-            筛选
+            {t("workspace.table.filter")}
           </button>
         )}
       </div>
@@ -1867,7 +1893,7 @@ function TableTabPane({
                     <input
                       className="editor-select filter-value-input"
                       value={row.value}
-                      placeholder="筛选值"
+                      placeholder={t("workspace.table.filterValuePlaceholder")}
                       onChange={(e) => updateFilterDraft(index, { value: e.target.value })}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") applyFilters();
@@ -1876,7 +1902,7 @@ function TableTabPane({
                   )}
                   <button
                     className="filter-remove"
-                    title="删除条件"
+                    title={t("workspace.table.removeCondition")}
                     onClick={() =>
                       setFilterDrafts((prev) => prev.filter((_, i) => i !== index))
                     }
@@ -1886,11 +1912,11 @@ function TableTabPane({
                 </div>
               ))}
               <div className="filter-actions">
-                <button onClick={addFilterRow}>+ 添加条件</button>
+                <button onClick={addFilterRow}>{t("workspace.table.addCondition")}</button>
                 <button className="filter-apply" onClick={applyFilters}>
-                  筛选
+                  {t("workspace.table.applyFilter")}
                 </button>
-                <button onClick={clearFilters}>清空</button>
+                <button onClick={clearFilters}>{t("workspace.table.clearFilter")}</button>
               </div>
             </div>
           )}
@@ -1911,12 +1937,12 @@ function TableTabPane({
           <div className="data-bottom-bar">
             <div className="status-line">
               {dataLoad.status === "loading"
-                ? "加载中…"
+                ? t("common.loading")
                 : dataLoad.status === "done"
                   ? describeResult(dataLoad.data)
                   : dataLoad.status === "idle"
-                    ? "就绪"
-                    : "加载失败"}
+                    ? t("common.ready")
+                    : t("common.loadFailed")}
             </div>
             {appliedFilters.length > 0 && dataLoad.status === "done" && (
               <div className="filter-sql" title={dataLoad.data.sql}>
@@ -1925,22 +1951,20 @@ function TableTabPane({
             )}
             {dataLoad.status === "done" && (
               <div className="pager">
-                <button disabled={page === 0} onClick={() => setPage(0)} aria-label="第一页">
+                <button disabled={page === 0} onClick={() => setPage(0)} aria-label={t("common.firstPage")}>
                   «
                 </button>
                 <button disabled={page === 0} onClick={() => setPage(page - 1)}>
-                  上一页
+                  {t("common.previousPage")}
                 </button>
-                <span>
-                  第 {page + 1} / {pages} 页
-                </span>
+                <span>{t("workspace.table.pageOf", { page: page + 1, pages })}</span>
                 <button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
-                  下一页
+                  {t("common.nextPage")}
                 </button>
                 <button
                   disabled={page + 1 >= pages}
                   onClick={() => setPage(pages - 1)}
-                  aria-label="最后一页"
+                  aria-label={t("common.lastPage")}
                 >
                   »
                 </button>
@@ -1953,17 +1977,22 @@ function TableTabPane({
         <>
           {structureLoad.status === "done" && <ColumnsTable columns={structureLoad.data} />}
           {structureLoad.status === "error" && (
-            <Status load={structureLoad} describe={(columns: ColumnInfo[]) => `${columns.length} 个列`} />
+            <Status
+              load={structureLoad}
+              describe={(columns: ColumnInfo[]) =>
+                t("workspace.table.columnCount", { count: columns.length })
+              }
+            />
           )}
           <div className="data-bottom-bar">
             <div className="status-line">
               {structureLoad.status === "loading"
-                ? "加载中…"
+                ? t("common.loading")
                 : structureLoad.status === "done"
-                  ? `${structureLoad.data.length} 个列`
+                  ? t("workspace.table.columnCount", { count: structureLoad.data.length })
                   : structureLoad.status === "idle"
-                    ? "就绪"
-                    : "加载失败"}
+                    ? t("common.ready")
+                    : t("common.loadFailed")}
             </div>
             {tableComment && (
               <div className="status-line table-comment-right" title={tableComment}>
@@ -1977,17 +2006,22 @@ function TableTabPane({
         <>
           {indexLoad.status === "done" && <IndexTable indexes={indexLoad.data} />}
           {indexLoad.status === "error" && (
-            <Status load={indexLoad} describe={(indexes: IndexInfo[]) => `${indexes.length} 个索引`} />
+            <Status
+              load={indexLoad}
+              describe={(indexes: IndexInfo[]) =>
+                t("workspace.table.indexCount", { count: indexes.length })
+              }
+            />
           )}
           <div className="data-bottom-bar">
             <div className="status-line">
               {indexLoad.status === "loading"
-                ? "加载中…"
+                ? t("common.loading")
                 : indexLoad.status === "done"
-                  ? `${indexLoad.data.length} 个索引`
+                  ? t("workspace.table.indexCount", { count: indexLoad.data.length })
                   : indexLoad.status === "idle"
-                    ? "就绪"
-                    : "加载失败"}
+                    ? t("common.ready")
+                    : t("common.loadFailed")}
             </div>
           </div>
         </>
@@ -2017,7 +2051,7 @@ function TableTabPane({
               setMenu(null);
             }}
           >
-            刷新
+            {t("common.refresh")}
           </button>
         </div>
       )}
@@ -2061,6 +2095,7 @@ function ObjectsPane({
   onTruncateTable: (database: string, table: string) => void;
   onDropTable: (database: string, table: string, isView: boolean) => void;
 }) {
+  const { t } = useI18n();
   const [load, setLoad] = useState<Load<TableInfo[]>>(IDLE);
   const [keyword, setKeyword] = useState("");
   const [selectedName, setSelectedName] = useState<string | null>(null);
@@ -2119,7 +2154,7 @@ function ObjectsPane({
             disabled={!selectedRow}
             onClick={() => selectedRow && onOpenTable(database, selectedRow.name)}
           >
-            打开表
+            {t("workspace.objects.openTable")}
           </button>
           <button
             disabled={!selectedRow}
@@ -2127,27 +2162,27 @@ function ObjectsPane({
               selectedRow && onRenameTable(database, selectedRow.name, selectedRow.kind === "VIEW")
             }
           >
-            重命名
+            {t("common.rename")}
           </button>
           <button
             disabled={!selectedRow || selectedRow.kind === "VIEW"}
             onClick={() => selectedRow && onDuplicateTable(database, selectedRow.name)}
           >
-            复制表
+            {t("common.duplicate")}
           </button>
           <button
             className="objects-danger-btn"
             disabled={!selectedRow || selectedRow.kind === "VIEW"}
             onClick={() => selectedRow && onEmptyTable(database, selectedRow.name)}
           >
-            清空
+            {t("common.empty")}
           </button>
           <button
             className="objects-danger-btn"
             disabled={!selectedRow || selectedRow.kind === "VIEW"}
             onClick={() => selectedRow && onTruncateTable(database, selectedRow.name)}
           >
-            截断
+            {t("common.truncate")}
           </button>
           <button
             className="objects-danger-btn"
@@ -2156,19 +2191,22 @@ function ObjectsPane({
               selectedRow && onDropTable(database, selectedRow.name, selectedRow.kind === "VIEW")
             }
           >
-            删除
+            {t("common.delete")}
           </button>
-          <span className="muted objects-db-label">{database || "未选择数据库"}</span>
+          <span className="muted objects-db-label">{database || t("workspace.objects.noDatabase")}</span>
         </div>
         <input
           className="objects-filter"
-          placeholder="筛选表名或注释…"
+          placeholder={t("workspace.objects.filterPlaceholder")}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
         />
       </div>
       {(load.status === "loading" || load.status === "error") && (
-        <Status load={load} describe={(tables: TableInfo[]) => `${tables.length} 个对象`} />
+        <Status
+          load={load}
+          describe={(tables: TableInfo[]) => t("workspace.objects.count", { count: tables.length })}
+        />
       )}
       {load.status === "done" && (
         <div className="grid-scroll">
@@ -2183,12 +2221,12 @@ function ObjectsPane({
             </colgroup>
             <thead>
               <tr>
-                <th>名</th>
-                <th className="numeric">行</th>
-                <th className="numeric">数据长度</th>
-                <th>引擎</th>
-                <th>修改日期</th>
-                <th>注释</th>
+                <th>{t("workspace.objects.colName")}</th>
+                <th className="numeric">{t("workspace.objects.colRows")}</th>
+                <th className="numeric">{t("workspace.objects.colSize")}</th>
+                <th>{t("workspace.objects.colEngine")}</th>
+                <th>{t("workspace.objects.colModified")}</th>
+                <th>{t("workspace.objects.colComment")}</th>
               </tr>
             </thead>
             <tbody>
@@ -2209,7 +2247,7 @@ function ObjectsPane({
                       isView: table.kind === "VIEW",
                     });
                   }}
-                  title="双击打开表"
+                  title={t("workspace.objects.dblClickHint")}
                 >
                   <td>
                     <span className="objects-name-cell">
@@ -2238,14 +2276,19 @@ function ObjectsPane({
             </tbody>
           </table>
           {filtered.length === 0 && (
-            <div className="empty-state">{kw ? "没有匹配的表" : "该数据库下没有表"}</div>
+            <div className="empty-state">
+              {kw ? t("workspace.objects.noMatch") : t("workspace.objects.empty")}
+            </div>
           )}
         </div>
       )}
       {load.status === "done" && (
         <div className="data-bottom-bar">
           <div className="status-line">
-            共 {filtered.length} 个{kw ? `（全部 ${all.length} 个）` : ""} · 双击打开表
+            {t("workspace.objects.footer", {
+              count: filtered.length,
+              extra: kw ? t("workspace.objects.footerTotal", { total: all.length }) : "",
+            })}
           </div>
         </div>
       )}
@@ -2274,7 +2317,7 @@ function ObjectsPane({
               setMenu(null);
             }}
           >
-            打开表
+            {t("workspace.objects.openTable")}
           </button>
           <button
             onClick={() => {
@@ -2282,7 +2325,7 @@ function ObjectsPane({
               setMenu(null);
             }}
           >
-            刷新
+            {t("common.refresh")}
           </button>
           <div className="menu-divider" />
           <button
@@ -2291,7 +2334,7 @@ function ObjectsPane({
               setMenu(null);
             }}
           >
-            重命名...
+            {t("common.renameEllipsis")}
           </button>
           {!menu.isView && (
             <>
@@ -2301,7 +2344,7 @@ function ObjectsPane({
                   setMenu(null);
                 }}
               >
-                复制表...
+                {t("common.duplicateEllipsis")}
               </button>
               <button
                 className="danger"
@@ -2310,7 +2353,7 @@ function ObjectsPane({
                   setMenu(null);
                 }}
               >
-                清空表...
+                {t("common.emptyEllipsis")}
               </button>
               <button
                 className="danger"
@@ -2319,7 +2362,7 @@ function ObjectsPane({
                   setMenu(null);
                 }}
               >
-                截断表...
+                {t("common.truncateEllipsis")}
               </button>
             </>
           )}
@@ -2330,7 +2373,7 @@ function ObjectsPane({
               setMenu(null);
             }}
           >
-            {menu.isView ? "删除视图..." : "删除表..."}
+            {menu.isView ? t("sidebar.menu.dropView") : t("sidebar.menu.dropTable")}
           </button>
         </div>
       )}

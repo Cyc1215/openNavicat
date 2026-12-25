@@ -12,6 +12,7 @@ use tokio::sync::watch;
 
 use crate::db::AppState;
 use crate::error::DbError;
+use crate::i18n::{is_en, tr};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const FIRST_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -46,10 +47,13 @@ pub enum AiStreamEvent {
 fn chat_completions_url(base_url: &str) -> Result<String, DbError> {
     let trimmed = base_url.trim().trim_end_matches('/');
     if trimmed.is_empty() {
-        return Err(DbError::new("AI 接口地址不能为空"));
+        return Err(DbError::new(tr("AI 接口地址不能为空", "AI API base URL cannot be empty")));
     }
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-        return Err(DbError::new("AI 接口地址必须以 http:// 或 https:// 开头"));
+        return Err(DbError::new(tr(
+            "AI 接口地址必须以 http:// 或 https:// 开头",
+            "AI API base URL must start with http:// or https://",
+        )));
     }
     if trimmed.ends_with("/chat/completions") {
         Ok(trimmed.to_string())
@@ -62,11 +66,17 @@ fn validate_config(config: &AiConfig) -> Result<(String, String, String), DbErro
     let url = chat_completions_url(&config.base_url)?;
     let api_key = config.api_key.trim().to_string();
     if api_key.is_empty() {
-        return Err(DbError::new("请先在设置 → AI 中配置 DeepSeek API Key"));
+        return Err(DbError::new(tr(
+            "请先在设置 → AI 中配置 DeepSeek API Key",
+            "Configure your DeepSeek API key in Settings → AI first",
+        )));
     }
     let model = config.model.trim().to_string();
     if model.is_empty() {
-        return Err(DbError::new("请先在设置 → AI 中配置模型名称"));
+        return Err(DbError::new(tr(
+            "请先在设置 → AI 中配置模型名称",
+            "Configure a model name in Settings → AI first",
+        )));
     }
     Ok((url, api_key, model))
 }
@@ -76,7 +86,13 @@ fn build_client() -> Result<reqwest::Client, DbError> {
         .connect_timeout(CONNECT_TIMEOUT)
         .user_agent("openNavicat-ai")
         .build()
-        .map_err(|e| DbError::new(format!("创建 HTTP 客户端失败：{e}")))
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to create HTTP client: {e}")
+            } else {
+                format!("创建 HTTP 客户端失败：{e}")
+            })
+        })
 }
 
 fn extract_error_message(status: reqwest::StatusCode, body: &str) -> String {
@@ -94,7 +110,11 @@ fn extract_error_message(status: reqwest::StatusCode, body: &str) -> String {
     }
     let snippet: String = body.trim().chars().take(300).collect();
     if snippet.is_empty() {
-        format!("AI 接口返回错误：HTTP {}", status.as_u16())
+        if is_en() {
+            format!("AI API returned error: HTTP {}", status.as_u16())
+        } else {
+            format!("AI 接口返回错误：HTTP {}", status.as_u16())
+        }
     } else {
         format!("HTTP {}：{snippet}", status.as_u16())
     }
@@ -167,7 +187,7 @@ pub async fn ai_chat_stream(
     };
 
     if messages.is_empty() {
-        let err = DbError::new("消息内容不能为空");
+        let err = DbError::new(tr("消息内容不能为空", "Messages cannot be empty"));
         let _ = channel.send(AiStreamEvent::Error {
             message: err.message.clone(),
         });
@@ -255,8 +275,19 @@ async fn stream_inner(
         match select(cancel_fut, send_fut).await {
             Either::Left(_) => return Ok(()),
             Either::Right((res, _)) => res
-                .map_err(|_| DbError::new("连接 AI 接口超时，请检查网络或代理设置"))?
-                .map_err(|e| DbError::new(format!("连接 AI 接口失败：{e}")))?,
+                .map_err(|_| {
+                    DbError::new(tr(
+                        "连接 AI 接口超时，请检查网络或代理设置",
+                        "Timed out connecting to AI API. Check your network or proxy settings.",
+                    ))
+                })?
+                .map_err(|e| {
+                    DbError::new(if is_en() {
+                        format!("Failed to connect to AI API: {e}")
+                    } else {
+                        format!("连接 AI 接口失败：{e}")
+                    })
+                })?,
         }
     };
 
@@ -281,8 +312,19 @@ async fn stream_inner(
             match select(cancel_fut, chunk_fut).await {
                 Either::Left(_) => return Ok(()),
                 Either::Right((res, _)) => res
-                    .map_err(|_| DbError::new("AI 响应超时，请稍后重试"))?
-                    .map_err(|e| DbError::new(format!("读取 AI 响应流失败：{e}")))?,
+                    .map_err(|_| {
+                        DbError::new(tr(
+                            "AI 响应超时，请稍后重试",
+                            "AI response timed out. Please try again later.",
+                        ))
+                    })?
+                    .map_err(|e| {
+                        DbError::new(if is_en() {
+                            format!("Failed to read AI response stream: {e}")
+                        } else {
+                            format!("读取 AI 响应流失败：{e}")
+                        })
+                    })?,
             }
         };
 
@@ -325,12 +367,18 @@ pub async fn ai_test_connection(config: AiConfig) -> Result<String, DbError> {
         .timeout(TEST_TIMEOUT)
         .user_agent("openNavicat-ai")
         .build()
-        .map_err(|e| DbError::new(format!("创建 HTTP 客户端失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to create HTTP client: {e}")
+            } else {
+                format!("创建 HTTP 客户端失败：{e}")
+            })
+        })?;
 
     let body = json!({
         "model": model,
         "messages": [
-            { "role": "user", "content": "回复 ok" }
+            { "role": "user", "content": tr("回复 ok", "Reply ok") }
         ],
         "max_tokens": 16,
         "stream": false,
@@ -343,7 +391,13 @@ pub async fn ai_test_connection(config: AiConfig) -> Result<String, DbError> {
         .json(&body)
         .send()
         .await
-        .map_err(|e| DbError::new(format!("连接 AI 接口失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to connect to AI API: {e}")
+            } else {
+                format!("连接 AI 接口失败：{e}")
+            })
+        })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -355,10 +409,20 @@ pub async fn ai_test_connection(config: AiConfig) -> Result<String, DbError> {
     let payload: Value = response
         .json()
         .await
-        .map_err(|e| DbError::new(format!("解析 AI 响应失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to parse AI response: {e}")
+            } else {
+                format!("解析 AI 响应失败：{e}")
+            })
+        })?;
     let echoed_model = payload
         .get("model")
         .and_then(Value::as_str)
         .unwrap_or(&model);
-    Ok(format!("连接成功 · 模型：{echoed_model} · 耗时 {elapsed_ms} ms"))
+    Ok(if is_en() {
+        format!("Connected · Model: {echoed_model} · {elapsed_ms} ms")
+    } else {
+        format!("连接成功 · 模型：{echoed_model} · 耗时 {elapsed_ms} ms")
+    })
 }

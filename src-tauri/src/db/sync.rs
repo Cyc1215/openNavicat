@@ -13,6 +13,7 @@ use super::{
     text_cell, ConnectParams, TableInfo,
 };
 use crate::error::DbError;
+use crate::i18n::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,7 +53,12 @@ async fn open_pool(params: &ConnectParams, database: Option<&str>) -> Result<MyS
             .connect_with(options),
     )
     .await
-    .map_err(|_| DbError::new("连接数据库超过 10 秒没有响应"))?
+    .map_err(|_| {
+        DbError::new(tr(
+            "连接数据库超过 10 秒没有响应",
+            "Database connection timed out after 10 seconds",
+        ))
+    })?
     .map_err(Into::into)
 }
 
@@ -236,7 +242,9 @@ async fn show_create_table(
     let row = sqlx::query(AssertSqlSafe(sql.as_str()))
         .fetch_one(pool)
         .await?;
-    raw_text_cell(&row, 1)?.ok_or_else(|| DbError::new("未获取到建表语句"))
+    raw_text_cell(&row, 1)?.ok_or_else(|| {
+        DbError::new(tr("未获取到建表语句", "Failed to retrieve CREATE TABLE statement"))
+    })
 }
 
 async fn load_columns(

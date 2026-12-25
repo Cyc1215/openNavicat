@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
+import { useI18n } from "../i18n";
 import type { ConnectionProfile, DbError, SessionInfo, TableInfo } from "../types";
 
 const SYSTEM_DBS = new Set(["information_schema", "mysql", "performance_schema", "sys"]);
@@ -152,6 +153,7 @@ export default function Sidebar({
   onTruncateTable,
   onDropTable,
 }: Props) {
+  const { t } = useI18n();
   const [filter, setFilter] = useState("");
   const [filterVisible, setFilterVisible] = useState(false);
   const filterInputRef = useRef<HTMLInputElement>(null);
@@ -289,7 +291,7 @@ export default function Sidebar({
   return (
     <aside className="sidebar" ref={sidebarRef} style={width !== undefined ? { width } : undefined}>
       <div className="sidebar-toolbar">
-        <span>连接</span>
+        <span>{t("sidebar.title")}</span>
       </div>
 
       <div className="connection-tree">
@@ -314,7 +316,7 @@ export default function Sidebar({
               >
                 <button
                   className="arrow-button"
-                  aria-label={tree.expanded ? "收起连接" : "展开连接"}
+                  aria-label={tree.expanded ? t("sidebar.collapseConn") : t("sidebar.expandConn")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggleConnection(profile);
@@ -325,9 +327,9 @@ export default function Sidebar({
                 <DbIcon connected={Boolean(session)} />
                 <span className={`conn-label${session ? " online" : ""}`}>{profile.name}</span>
                 {tree.connecting ? (
-                  <span className="tree-hint">连接中…</span>
+                  <span className="tree-hint">{t("common.connecting")}</span>
                 ) : (
-                  session && <span className="online-dot" title="已连接" />
+                  session && <span className="online-dot" title={t("sidebar.connected")} />
                 )}
               </div>
 
@@ -335,9 +337,9 @@ export default function Sidebar({
                 <div className="conn-children">
                   {!session && !tree.connecting && (
                     <div className="tree-message">
-                      未连接（双击连接）
+                      {t("sidebar.offlineHint")}
                       <button className="inline-link" onClick={() => onOpenConnection(profile)}>
-                        立即连接
+                        {t("sidebar.connectNow")}
                       </button>
                     </div>
                   )}
@@ -377,7 +379,7 @@ export default function Sidebar({
                             {dbExpanded && (
                               <button
                                 className="row-refresh"
-                                title={`刷新 ${database} 的表`}
+                                title={t("sidebar.refreshTablesTitle", { database })}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   onRefreshTables(profile, database);
@@ -390,7 +392,7 @@ export default function Sidebar({
                           {dbExpanded && (
                             <div className="db-tables">
                               {(!tables || tables.status === "loading") && (
-                                <div className="tree-message">加载表中…</div>
+                                <div className="tree-message">{t("sidebar.loadingTables")}</div>
                               )}
                               {tables?.status === "error" && (
                                 <div className="tree-error">
@@ -399,7 +401,7 @@ export default function Sidebar({
                                     className="inline-link"
                                     onClick={() => onRefreshTables(profile, database)}
                                   >
-                                    重试
+                                    {t("common.retry")}
                                   </button>
                                 </div>
                               )}
@@ -445,7 +447,7 @@ export default function Sidebar({
                                 })}
                               {tables?.status === "done" && filteredTables.length === 0 && (
                                 <div className="tree-message">
-                                  {keyword ? "（无匹配表）" : "（空数据库）"}
+                                  {keyword ? t("sidebar.noMatchingTables") : t("sidebar.emptyDb")}
                                 </div>
                               )}
                             </div>
@@ -461,14 +463,14 @@ export default function Sidebar({
 
         {profiles.length === 0 && (
           <div className="sidebar-empty">
-            <p>还没有保存的连接</p>
+            <p>{t("sidebar.noSavedConnections")}</p>
             <button className="primary" onClick={onNewConnection}>
-              新建 MySQL 连接
+              {t("sidebar.newMysqlConn")}
             </button>
           </div>
         )}
         {profiles.length > 0 && visibleProfiles.length === 0 && (
-          <div className="tree-message">没有匹配的连接</div>
+          <div className="tree-message">{t("sidebar.noMatchingConnections")}</div>
         )}
       </div>
 
@@ -485,12 +487,12 @@ export default function Sidebar({
                   clearOrHideFilter();
                 }
               }}
-              placeholder="过滤连接 / 库 / 表…"
+              placeholder={t("sidebar.filterPlaceholder")}
             />
             <button
               type="button"
               className="sidebar-search-clear"
-              title={filter ? "清空过滤" : "隐藏过滤框"}
+              title={filter ? t("sidebar.clearFilter") : t("sidebar.hideFilter")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={clearOrHideFilter}
             >
@@ -529,7 +531,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                {menuTree.session ? "断开连接" : "打开连接"}
+                {menuTree.session ? t("sidebar.menu.disconnect") : t("sidebar.menu.openConn")}
               </button>
               {menuTree.session && (
                 <>
@@ -539,7 +541,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    {menuTree.expanded ? "收起连接" : "展开连接"}
+                    {menuTree.expanded ? t("sidebar.menu.collapse") : t("sidebar.menu.expand")}
                   </button>
                   <button
                     onClick={() => {
@@ -547,7 +549,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    新建数据库...
+                    {t("sidebar.menu.newDb")}
                   </button>
                 </>
               )}
@@ -557,7 +559,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                编辑连接
+                {t("sidebar.menu.editConn")}
               </button>
               <div className="menu-divider" />
               <button
@@ -567,7 +569,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                删除连接
+                {t("sidebar.menu.deleteConn")}
               </button>
             </>
           )}
@@ -581,7 +583,7 @@ export default function Sidebar({
                     setMenu(null);
                   }}
                 >
-                  关闭数据库
+                  {t("sidebar.menu.closeDb")}
                 </button>
               ) : (
                 <button
@@ -590,7 +592,7 @@ export default function Sidebar({
                     setMenu(null);
                   }}
                 >
-                  打开数据库
+                  {t("sidebar.menu.openDb")}
                 </button>
               )}
               <button
@@ -599,7 +601,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                新建查询（当前库）
+                {t("sidebar.menu.newDbQuery")}
               </button>
               <button
                 onClick={() => {
@@ -610,7 +612,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                刷新表列表
+                {t("sidebar.menu.refreshTables")}
               </button>
               <button
                 onClick={() => {
@@ -618,7 +620,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                运行 SQL 文件...
+                {t("sidebar.menu.runSqlFile")}
               </button>
               <button
                 onClick={() => {
@@ -626,7 +628,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                转储 SQL 文件...
+                {t("sidebar.menu.dumpSql")}
               </button>
               <div className="menu-divider" />
               <button
@@ -635,7 +637,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                复制库名
+                {t("sidebar.menu.copyDbName")}
               </button>
               {!SYSTEM_DBS.has(menu.database) && (
                 <>
@@ -646,7 +648,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    编辑数据库...
+                    {t("sidebar.menu.editDb")}
                   </button>
                   <button
                     className="danger"
@@ -655,7 +657,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    删除数据库...
+                    {t("sidebar.menu.dropDb")}
                   </button>
                 </>
               )}
@@ -670,7 +672,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                生成 SELECT 查询
+                {t("sidebar.menu.selectQuery")}
               </button>
               <button
                 onClick={() => {
@@ -678,7 +680,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                刷新
+                {t("common.refresh")}
               </button>
               <button
                 onClick={() => {
@@ -686,7 +688,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                转储 SQL 文件...
+                {t("sidebar.menu.dumpSql")}
               </button>
               <div className="menu-divider" />
               <button
@@ -695,7 +697,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                复制表名
+                {t("sidebar.menu.copyTableName")}
               </button>
               <div className="menu-divider" />
               <button
@@ -704,7 +706,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                重命名...
+                {t("common.renameEllipsis")}
               </button>
               {!menu.isView && (
                 <>
@@ -714,7 +716,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    复制表...
+                    {t("common.duplicateEllipsis")}
                   </button>
                   <button
                     className="danger"
@@ -723,7 +725,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    清空表...
+                    {t("common.emptyEllipsis")}
                   </button>
                   <button
                     className="danger"
@@ -732,7 +734,7 @@ export default function Sidebar({
                       setMenu(null);
                     }}
                   >
-                    截断表...
+                    {t("common.truncateEllipsis")}
                   </button>
                 </>
               )}
@@ -743,7 +745,7 @@ export default function Sidebar({
                   setMenu(null);
                 }}
               >
-                {menu.isView ? "删除视图..." : "删除表..."}
+                {menu.isView ? t("sidebar.menu.dropView") : t("sidebar.menu.dropTable")}
               </button>
             </>
           )}

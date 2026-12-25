@@ -352,7 +352,7 @@
 
 .conn-info-grid {
   display: grid;
-  grid-template-columns: 100px 1fr;
+  grid-template-columns: 124px 1fr;
   row-gap: 10px;
   column-gap: 16px;
   margin: 0 0 18px;
@@ -668,7 +668,7 @@
 
 .sync-endpoint-box label {
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 78px 1fr;
   align-items: center;
   gap: 8px;
   margin-top: 7px;

@@ -9,6 +9,7 @@ use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
 use crate::db::AppState;
 use crate::error::DbError;
+use crate::i18n::{is_en, tr};
 
 const GITEE_API_LATEST: &str = "https://gitee.com/api/v5/repos/cyclone12/open-navicat/releases/latest";
 const GITEE_RELEASE_BASE: &str = "https://gitee.com/cyclone12/open-navicat/releases/download";
@@ -78,12 +79,30 @@ async fn gitee_manifest_url() -> Result<String, DbError> {
         .get(GITEE_API_LATEST)
         .send()
         .await
-        .map_err(|e| DbError::new(format!("连接 Gitee 失败：{e}")))?
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to connect to Gitee: {e}")
+            } else {
+                format!("连接 Gitee 失败：{e}")
+            })
+        })?
         .error_for_status()
-        .map_err(|e| DbError::new(format!("查询 Gitee 最新版本失败：{e}")))?
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to query latest Gitee release: {e}")
+            } else {
+                format!("查询 Gitee 最新版本失败：{e}")
+            })
+        })?
         .json()
         .await
-        .map_err(|e| DbError::new(format!("解析 Gitee 版本信息失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to parse Gitee release info: {e}")
+            } else {
+                format!("解析 Gitee 版本信息失败：{e}")
+            })
+        })?;
     Ok(format!(
         "{}/{}/latest.json",
         GITEE_RELEASE_BASE, release.tag_name
@@ -96,7 +115,13 @@ async fn check_gitee(app: &AppHandle) -> Result<CheckedSource, DbError> {
     let update = updater
         .check()
         .await
-        .map_err(|e| DbError::new(format!("Gitee 检查更新失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Gitee update check failed: {e}")
+            } else {
+                format!("Gitee 检查更新失败：{e}")
+            })
+        })?;
     Ok(CheckedSource {
         source: "gitee",
         update,
@@ -107,8 +132,14 @@ async fn check_github_direct(app: &AppHandle, proxy: Option<&str>) -> Result<Che
     let updater = build_updater(app, GITHUB_MANIFEST, proxy, 6)?;
     let result = tokio::time::timeout(Duration::from_secs(8), updater.check())
         .await
-        .map_err(|_| DbError::new("GitHub 连接超时"))?
-        .map_err(|e| DbError::new(format!("GitHub 检查更新失败：{e}")))?;
+        .map_err(|_| DbError::new(tr("GitHub 连接超时", "GitHub connection timed out")))?
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("GitHub update check failed: {e}")
+            } else {
+                format!("GitHub 检查更新失败：{e}")
+            })
+        })?;
     Ok(CheckedSource {
         source: "github",
         update: result,
@@ -122,12 +153,30 @@ async fn check_github_mirror(app: &AppHandle) -> Result<CheckedSource, DbError> 
         .get(&mirror_url)
         .send()
         .await
-        .map_err(|e| DbError::new(format!("镜像检查更新失败：{e}")))?
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Mirror update check failed: {e}")
+            } else {
+                format!("镜像检查更新失败：{e}")
+            })
+        })?
         .error_for_status()
-        .map_err(|e| DbError::new(format!("镜像检查更新失败：{e}")))?
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Mirror update check failed: {e}")
+            } else {
+                format!("镜像检查更新失败：{e}")
+            })
+        })?
         .json()
         .await
-        .map_err(|e| DbError::new(format!("镜像版本信息解析失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to parse mirror manifest: {e}")
+            } else {
+                format!("镜像版本信息解析失败：{e}")
+            })
+        })?;
 
     if let Some(platforms) = manifest.get_mut("platforms").and_then(Value::as_object_mut) {
         for platform in platforms.values_mut() {
@@ -142,7 +191,13 @@ async fn check_github_mirror(app: &AppHandle) -> Result<CheckedSource, DbError> 
     let updater = build_updater(app, GITHUB_MANIFEST, None, 15)?;
     let update = updater
         .restore_update(manifest)
-        .map_err(|e| DbError::new(format!("镜像版本信息无效：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Invalid mirror release info: {e}")
+            } else {
+                format!("镜像版本信息无效：{e}")
+            })
+        })?;
     Ok(CheckedSource {
         source: "github",
         update,
@@ -176,7 +231,10 @@ pub async fn check_update(
                 .await
                 .map(|(found, _)| found)
                 .map_err(|_| {
-                    DbError::new("自动检查更新失败（Gitee 与 GitHub 均连接失败），请手动选择更新源重试")
+                    DbError::new(tr(
+                        "自动检查更新失败（Gitee 与 GitHub 均连接失败），请手动选择更新源重试",
+                        "Automatic update check failed (both Gitee and GitHub unreachable). Select a source manually and retry.",
+                    ))
                 })?
         }
     };
@@ -213,7 +271,7 @@ pub async fn install_update(
         .lock()
         .await
         .take()
-        .ok_or_else(|| DbError::new("请先检查更新"))?;
+        .ok_or_else(|| DbError::new(tr("请先检查更新", "Check for updates first")))?;
 
     let mut downloaded = 0u64;
     update
@@ -225,7 +283,13 @@ pub async fn install_update(
             || {},
         )
         .await
-        .map_err(|e| DbError::new(format!("下载或安装更新失败：{e}")))?;
+        .map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to download or install update: {e}")
+            } else {
+                format!("下载或安装更新失败：{e}")
+            })
+        })?;
 
     Ok(())
 }

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { MySQL, sql } from "@codemirror/lang-sql";
 import { EditorView, keymap } from "@codemirror/view";
-import { EditorSelection, Prec } from "@codemirror/state";
+import { EditorSelection, EditorState, Prec } from "@codemirror/state";
 import { format } from "sql-formatter";
+import { useI18n } from "../i18n";
 
 interface Props {
   value: string;
@@ -70,6 +71,7 @@ export default function SqlEditor({
   height,
   schema,
 }: Props) {
+  const { t, locale } = useI18n();
   const onRunRef = useRef(onRun);
   onRunRef.current = onRun;
   const editorViewRef = useRef<EditorView | null>(null);
@@ -108,6 +110,25 @@ export default function SqlEditor({
   const extensions = useMemo(
     () => [
       sql({ dialect: MySQL, schema }),
+      ...(locale === "zh-CN"
+        ? [
+            EditorState.phrases.of({
+              "Go to line": "跳转到行",
+              go: "跳转",
+              Find: "查找",
+              Replace: "替换",
+              next: "下一个",
+              previous: "上一个",
+              all: "全部",
+              "match case": "区分大小写",
+              regexp: "正则",
+              "by word": "全词匹配",
+              replace: "替换",
+              "replace all": "全部替换",
+              close: "关闭",
+            }),
+          ]
+        : []),
       EditorView.updateListener.of((update) => {
         if (!update.selectionSet && !update.docChanged) return;
         const next = getSelectedText(update.view).trim();
@@ -134,7 +155,7 @@ export default function SqlEditor({
         ]),
       ),
     ],
-    [schema],
+    [schema, locale],
   );
 
   function handleFormat() {
@@ -232,7 +253,7 @@ export default function SqlEditor({
         <select
           className="editor-select editor-conn-select"
           value={connectionId}
-          title="查询使用的连接"
+          title={t("editor.connSelectTitle")}
           onChange={(e) => onConnectionChange(e.target.value)}
         >
           {connections.map((conn) => (
@@ -244,7 +265,7 @@ export default function SqlEditor({
         <select
           className="editor-select editor-db-select"
           value={database}
-          title="当前数据库（执行 SQL 前自动 USE）"
+          title={t("editor.dbSelectTitle")}
           onChange={(e) => onDatabaseChange(e.target.value)}
         >
           {databases.map((db) => (
@@ -257,24 +278,28 @@ export default function SqlEditor({
           className="editor-format"
           onClick={handleFormat}
           disabled={running || !value.trim()}
-          title="格式化 SQL（Ctrl+Z 可撤销）"
+          title={t("editor.formatTitle")}
         >
-          美化 SQL
+          {t("editor.format")}
         </button>
         <button
           className="primary editor-run"
           onClick={handleToolbarRun}
           disabled={running || (!value.trim() && !hasEditorSelection)}
-          title={hasEditorSelection ? "运行当前选中的 SQL 语句（Ctrl+Enter）" : "运行全部 SQL 语句（Ctrl+Enter）"}
+          title={hasEditorSelection ? t("editor.runTitleSelected") : t("editor.runTitleAll")}
         >
-          {running ? "运行中…" : hasEditorSelection ? "▷ 运行当前选中语句" : "▷ 运行"}
+          {running
+            ? t("editor.running")
+            : hasEditorSelection
+              ? t("editor.runSelected")
+              : t("editor.run")}
         </button>
         {formatError ? (
           <span className="hint editor-format-error" title={formatError}>
-            美化失败：{formatError}
+            {t("editor.formatFailed", { error: formatError })}
           </span>
         ) : (
-          <span className="hint">Ctrl+Enter 运行 · Ctrl+Space 提示 · 支持右键运行选中语句</span>
+          <span className="hint">{t("editor.hint")}</span>
         )}
       </div>
       <div className="sql-codemirror-wrap" onContextMenu={handleContextMenu}>
@@ -288,7 +313,7 @@ export default function SqlEditor({
           extensions={extensions}
           theme={isLight ? "light" : "dark"}
           height="100%"
-          placeholder="输入 SQL，Ctrl+Enter 运行"
+          placeholder={t("editor.placeholder")}
           basicSetup={{
             lineNumbers: true,
             highlightActiveLineGutter: true,
@@ -322,7 +347,7 @@ export default function SqlEditor({
             disabled={running || !hasSelection}
             onClick={handleRunSelected}
           >
-            运行当前选中语句
+            {t("editor.menu.runSelected")}
           </button>
           <div className="menu-divider" />
           <button
@@ -330,17 +355,17 @@ export default function SqlEditor({
             disabled={running || !hasRawSelection}
             onClick={() => void handleCut()}
           >
-            剪切
+            {t("common.cut")}
           </button>
           <button
             type="button"
             disabled={!hasRawSelection}
             onClick={() => void handleCopy()}
           >
-            复制
+            {t("common.copy")}
           </button>
           <button type="button" onClick={() => void handlePaste()}>
-            粘贴
+            {t("common.paste")}
           </button>
         </div>
       )}
