@@ -279,7 +279,6 @@ export default function AiChatWindow() {
     setSelection((current) => ({ ...current, database: name }));
   }
 
-  const close = () => void api.closeAiChatWindow().catch(() => undefined);
   const examples = [t("aiChat.example1"), t("aiChat.example2"), t("aiChat.example3")];
 
   // Results only make sense where they were generated, so tell the main window.
@@ -295,8 +294,6 @@ export default function AiChatWindow() {
   return (
     <div className="ai-chat-host">
       <header className="ai-chat-header">
-        <span className="ai-spark">✦</span>
-        <strong className="ai-chat-title">{t("aiChat.title")}</strong>
         <select
           className="editor-select"
           value={selection.profileId ?? ""}
@@ -324,15 +321,6 @@ export default function AiChatWindow() {
           ))}
         </select>
         <span className="ai-chat-header-hint">{t("aiChat.headerHint")}</span>
-        <button
-          type="button"
-          className="modal-x ai-chat-close"
-          aria-label={t("common.close")}
-          title={t("common.close")}
-          onClick={close}
-        >
-          ×
-        </button>
       </header>
 
       {!hasKey && (

@@ -296,12 +296,6 @@ export default function StructureSyncModal({
     return (
       <div className="modal-backdrop">
         <div className="conn-modal sync-modal sync-modal-empty" role="dialog" aria-label={t("sync.title")}>
-          <div className="modal-title">
-            <span>{t("sync.title")}</span>
-            <button type="button" className="modal-x" onClick={onClose} aria-label={t("common.close")}>
-              ×
-            </button>
-          </div>
           <div className="sync-body">{t("sync.noProfiles")}</div>
         </div>
       </div>
@@ -311,13 +305,6 @@ export default function StructureSyncModal({
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="conn-modal sync-modal" role="dialog" aria-label={t("sync.title")}>
-        <div className="modal-title">
-          <span>{t("sync.title")}</span>
-          <button type="button" className="modal-x" onClick={onClose} disabled={applying} aria-label={t("common.close")}>
-            ×
-          </button>
-        </div>
-
         <div className="sync-body">
           <div className="sync-endpoints">
             <div className="sync-endpoint-box">
