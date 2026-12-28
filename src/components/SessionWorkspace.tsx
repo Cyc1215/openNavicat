@@ -613,32 +613,34 @@ export default function SessionWorkspace({
     tabs: TabItem[];
     activeTabId: number | typeof OBJECTS_TAB_ID | null;
   }>(() => {
-    const initialProfileId = viewRequest?.profileId ?? activeProfileId;
+    const initialRequest =
+      viewRequest && sessionMap.has(viewRequest.profileId) ? viewRequest : null;
+    const initialProfileId = initialRequest?.profileId ?? activeProfileId;
     const initialDb =
-      viewRequest && "database" in viewRequest && viewRequest.database
-        ? viewRequest.database
+      initialRequest && "database" in initialRequest && initialRequest.database
+        ? initialRequest.database
         : (sessionMap.get(initialProfileId)?.selectedDatabase ?? activeDatabase);
-    if (viewRequest?.kind === "table") {
+    if (initialRequest?.kind === "table") {
       const first: TabItem = {
         id: 1,
         kind: "table",
         profileId: initialProfileId,
-        title: `${viewRequest.database}.${viewRequest.table}`,
-        database: viewRequest.database,
-        table: viewRequest.table,
-        initialTableTab: viewRequest.tab ?? "data",
+        title: `${initialRequest.database}.${initialRequest.table}`,
+        database: initialRequest.database,
+        table: initialRequest.table,
+        initialTableTab: initialRequest.tab ?? "data",
         tableTabRequest: null,
       };
       return { tabs: [first], activeTabId: first.id };
     }
-    if (viewRequest?.kind === "sql") {
+    if (initialRequest?.kind === "sql") {
       const first: TabItem = {
         id: 1,
         kind: "sql",
         profileId: initialProfileId,
         database: initialDb,
         title: "",
-        initialSql: viewRequest.sql ?? "",
+        initialSql: initialRequest.sql ?? "",
         sqlRequest: null,
       };
       return { tabs: [first], activeTabId: first.id };

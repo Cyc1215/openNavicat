@@ -319,6 +319,8 @@ export default function App() {
       await api.disconnect(session.sessionId).catch(() => undefined);
       nonceRef.current += 1;
       setTableMutation({ kind: "disconnect", profileId, nonce: nonceRef.current });
+      setViewRequest((prev) => (prev?.profileId === profileId ? null : prev));
+      setSqlRequest((prev) => (prev?.profileId === profileId ? null : prev));
       patchTree(profileId, emptyTreeState());
       setActiveConnectionId((prev) => {
         if (prev !== profileId) return prev;
@@ -341,6 +343,8 @@ export default function App() {
 
     nonceRef.current += 1;
     setTableMutation({ kind: "disconnect", profileId, nonce: nonceRef.current });
+    setViewRequest((prev) => (prev?.profileId === profileId ? null : prev));
+    setSqlRequest((prev) => (prev?.profileId === profileId ? null : prev));
     setProfiles((prev) => prev.filter((item) => item.id !== profileId));
     updateTrees((prev) => {
       const next = { ...prev };
@@ -545,6 +549,13 @@ export default function App() {
           database: action.database,
           nonce: nonceRef.current,
         });
+        setViewRequest((prev) =>
+          prev?.profileId === profileId &&
+          "database" in prev &&
+          prev.database === action.database
+            ? null
+            : prev,
+        );
         setActiveTable((prev) =>
           prev?.connectionId === profileId && prev.database === action.database ? null : prev,
         );
@@ -578,6 +589,14 @@ export default function App() {
           table: action.table,
           nonce: nonceRef.current,
         });
+        setViewRequest((prev) =>
+          prev?.kind === "table" &&
+          prev.profileId === profileId &&
+          prev.database === action.database &&
+          prev.table === action.table
+            ? null
+            : prev,
+        );
         setActiveTable((prev) =>
           prev?.connectionId === profileId &&
           prev.database === action.database &&
