@@ -426,6 +426,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                use tauri::Manager;
+                let app = window.app_handle();
+                for label in ["ai-chat", "structure-sync"] {
+                    if let Some(child) = app.get_webview_window(label) {
+                        let _ = child.close();
+                    }
+                }
+            }
+        })
         .setup(|app| {
             tauri::WebviewWindowBuilder::new(
                 app,
