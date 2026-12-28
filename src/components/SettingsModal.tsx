@@ -312,38 +312,7 @@ export default function SettingsModal({
                 )}
               </div>
 
-              <div className="ai-inline-row">
-                <label className="save-password">
-                  <input
-                    type="checkbox"
-                    checked={ai.allowSendRows}
-                    onChange={(e) => patchAi({ allowSendRows: e.target.checked })}
-                  />
-                  {t("settings.ai.allowSampleRows")}
-                </label>
-                <div className="ai-setting-field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <label htmlFor="ai-sample-rows" style={{ whiteSpace: "nowrap" }}>
-                    {t("settings.ai.sampleRows")}
-                  </label>
-                  <input
-                    id="ai-sample-rows"
-                    type="number"
-                    min={0}
-                    max={100}
-                    disabled={!ai.allowSendRows}
-                    value={ai.maxSampleRows}
-                    onChange={(e) =>
-                      patchAi({
-                        maxSampleRows: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                      })
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="ai-privacy-note">
-                {t("settings.ai.privacyNote", { count: ai.maxSampleRows })}
-              </div>
+              <div className="ai-privacy-note">{t("settings.ai.privacyNote")}</div>
 
               <div className="ai-test-row">
                 <button

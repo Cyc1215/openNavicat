@@ -11,12 +11,14 @@ import ObjectActionModal, { type ObjectAction } from "./components/ObjectActionM
 import SessionWorkspace, {
   templateSql,
   type ConnectedSessionEntry,
+  type SqlRequest,
   type TableMutation,
   type ViewRequest,
 } from "./components/SessionWorkspace";
 import AboutModal from "./components/AboutModal";
 import UpdateModal from "./components/UpdateModal";
 import Sidebar, { emptyTreeState, type ConnectionTreeState } from "./components/Sidebar";
+import { useAiChatBridge, type AiChatContext } from "./ai/bridge";
 import { applySettings, loadSettings, persistSettings, type AppSettings } from "./settings";
 import type {
   ConnectionProfile,
@@ -77,6 +79,7 @@ export default function App() {
     action: ObjectAction;
   } | null>(null);
   const [tableMutation, setTableMutation] = useState<TableMutation | null>(null);
+  const [sqlRequest, setSqlRequest] = useState<SqlRequest | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState<number>(280);
 
   function startSidebarDrag(event: ReactPointerEvent<HTMLDivElement>) {
@@ -475,6 +478,13 @@ export default function App() {
     setActiveTable((prev) => (prev?.connectionId === activeConnectionId ? null : prev));
   }
 
+  function handleAiApplySql(payload: { sql: string; run: boolean; profileId: string; database: string }) {
+    if (!hasAnySession) return;
+    nonceRef.current += 1;
+    setShowConnectionInfo(false);
+    setSqlRequest({ ...payload, nonce: nonceRef.current });
+  }
+
   const refreshDatabases = useCallback(
     async (profileId: string, sessionId: string, options?: { select?: string; removed?: string }) => {
       try {
@@ -636,6 +646,29 @@ export default function App() {
   const hasAnySession = connectedCount > 0;
   const showWorkspace = hasAnySession && Boolean(activeSession && activeProfile && !showConnectionInfo);
 
+  const aiChatContext: AiChatContext = {
+    connections: connectedSessions.map((entry) => ({
+      profileId: entry.profileId,
+      name: entry.name,
+      dbType: entry.dbType,
+      sessionId: entry.session.sessionId,
+      databases: entry.session.databases,
+    })),
+    activeProfileId: activeProfile?.id ?? connectedSessions[0]?.profileId ?? null,
+    database:
+      activeSession && activeProfile
+        ? selectedDatabase
+        : (connectedSessions[0]?.selectedDatabase ?? ""),
+  };
+  useAiChatBridge({
+    context: aiChatContext,
+    onApplySql: handleAiApplySql,
+    onOpenSettings: () => {
+      setSettingsTab("ai");
+      setSettingsOpen(true);
+    },
+  });
+
   return (
     <div className="app">
       <header className="ribbon">
@@ -709,6 +742,22 @@ export default function App() {
           </svg>
           <span className="ribbon-label">{t("app.ribbon.refresh")}</span>
         </button>
+
+        {settings.ai.enabled && (
+          <button
+            className="ribbon-button"
+            onClick={() =>
+              void api.openAiChatWindow().catch((reason) => window.alert(toDbError(reason).message))
+            }
+            title={t("app.ribbon.aiQueryTitle")}
+          >
+            <svg className="ribbon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 4l1.6 4.4L17 10l-4.4 1.6L11 16l-1.6-4.4L5 10l4.4-1.6z" />
+              <path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+            </svg>
+            <span className="ribbon-label">{t("app.ribbon.aiQuery")}</span>
+          </button>
+        )}
 
         <div className="connect-menu-wrap" ref={toolsMenuRef}>
           <button
@@ -914,11 +963,7 @@ export default function App() {
             }
             viewRequest={viewRequest}
             tableMutation={tableMutation}
-            aiSettings={settings.ai}
-            onOpenAiSettings={() => {
-              setSettingsTab("ai");
-              setSettingsOpen(true);
-            }}
+            sqlRequest={sqlRequest}
             onActiveConnectionChange={handleActiveConnectionChange}
             onSelectedDatabaseChange={(profileId, database) => {
               setSelectedDatabases((prev) => ({ ...prev, [profileId]: database }));

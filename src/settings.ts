@@ -31,8 +31,6 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   baseUrl: DEEPSEEK_DEFAULT_BASE_URL,
   apiKey: "",
   model: "deepseek-flash",
-  maxSampleRows: 20,
-  allowSendRows: true,
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -58,7 +56,6 @@ export const FONT_SIZE_OPTIONS: {
 const STORAGE_KEY = "opennavicat.settings.v1";
 
 function normalizeAiSettings(raw: Partial<AiSettings> | undefined): AiSettings {
-  const maxRows = Number(raw?.maxSampleRows);
   return {
     enabled: typeof raw?.enabled === "boolean" ? raw.enabled : DEFAULT_AI_SETTINGS.enabled,
     baseUrl:
@@ -70,9 +67,6 @@ function normalizeAiSettings(raw: Partial<AiSettings> | undefined): AiSettings {
       typeof raw?.model === "string" && raw.model.trim()
         ? raw.model.trim()
         : DEFAULT_AI_SETTINGS.model,
-    maxSampleRows:
-      Number.isFinite(maxRows) && maxRows >= 0 ? Math.min(100, Math.floor(maxRows)) : 20,
-    allowSendRows: typeof raw?.allowSendRows === "boolean" ? raw.allowSendRows : true,
   };
 }
 

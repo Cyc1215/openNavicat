@@ -204,20 +204,37 @@ export interface AiConfig {
 
 export interface AiSettings extends AiConfig {
   enabled: boolean;
-  maxSampleRows: number;
-  allowSendRows: boolean;
+}
+
+/** A tool call requested by the model, as returned by the backend. */
+export interface AiToolCall {
+  id: string;
+  name: string;
+  /** Raw JSON text of the call arguments. */
+  arguments: string;
+}
+
+/** OpenAI wire shape for echoing an assistant's tool calls back. */
+export interface AiToolCallRef {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
 }
 
 export interface AiMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  /** Set on `tool` messages: the id of the tool call being answered. */
+  toolCallId?: string;
+  /** Echoed back on assistant messages that requested tool calls. */
+  toolCalls?: AiToolCallRef[];
 }
 
-export type AiStreamEvent =
-  | { kind: "reasoning"; text: string }
-  | { kind: "delta"; text: string }
-  | { kind: "done" }
-  | { kind: "error"; message: string };
+export interface AiChatResult {
+  content: string | null;
+  toolCalls: AiToolCall[];
+  finishReason: string | null;
+}
 
 export interface SqlBatchRow {
   sql: string;

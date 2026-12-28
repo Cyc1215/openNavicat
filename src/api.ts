@@ -1,8 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AiChatResult,
   AiConfig,
   AiMessage,
-  AiStreamEvent,
   CharsetInfo,
   DatabaseMeta,
   FilterCondition,
@@ -94,6 +94,9 @@ export const api = {
 
   openStructureSyncWindow: () => invoke<void>("open_structure_sync_window"),
   closeStructureSyncWindow: () => invoke<void>("close_structure_sync_window"),
+
+  openAiChatWindow: () => invoke<void>("open_ai_chat_window"),
+  closeAiChatWindow: () => invoke<void>("close_ai_chat_window"),
 
   pickSqlSavePath: (defaultName: string) =>
     invoke<string | null>("pick_sql_save_path", { defaultName }),
@@ -187,16 +190,8 @@ export const api = {
     return invoke<void>("install_update", { channel });
   },
 
-  aiChatStream: (
-    config: AiConfig,
-    messages: AiMessage[],
-    requestId: string,
-    onEvent: (event: AiStreamEvent) => void,
-  ) => {
-    const channel = new Channel<AiStreamEvent>();
-    channel.onmessage = onEvent;
-    return invoke<void>("ai_chat_stream", { config, messages, requestId, channel });
-  },
+  aiChat: (config: AiConfig, messages: AiMessage[], tools: unknown, requestId: string) =>
+    invoke<AiChatResult>("ai_chat", { config, messages, tools, requestId }),
 
   aiCancel: (requestId: string) => invoke<void>("ai_cancel", { requestId }),
 

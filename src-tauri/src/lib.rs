@@ -162,6 +162,31 @@ async fn close_structure_sync_window(window: tauri::WebviewWindow) -> Result<(),
 }
 
 #[tauri::command]
+async fn open_ai_chat_window(app: tauri::AppHandle) -> Result<(), DbError> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    if let Some(window) = app.get_webview_window("ai-chat") {
+        let _ = window.unminimize();
+        window
+            .set_focus()
+            .map_err(|error| DbError::new(error.to_string()))?;
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(&app, "ai-chat", WebviewUrl::App("ai.html".into()))
+        .title(i18n::tr("AI 查询 - openNavicat", "AI Query - openNavicat"))
+        .inner_size(960.0, 720.0)
+        .min_inner_size(720.0, 480.0)
+        .center()
+        .build()
+        .map_err(|error| DbError::new(error.to_string()))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_ai_chat_window(window: tauri::WebviewWindow) -> Result<(), DbError> {
+    window.close().map_err(|error| DbError::new(error.to_string()))
+}
+
+#[tauri::command]
 fn pick_sql_save_path(default_name: String) -> Result<Option<String>, DbError> {
     db::transfer::pick_sql_save_path(&default_name)
 }
@@ -403,6 +428,8 @@ pub fn run() {
             execute_schema_sync,
             open_structure_sync_window,
             close_structure_sync_window,
+            open_ai_chat_window,
+            close_ai_chat_window,
             pick_sql_save_path,
             pick_sql_file,
             export_sql_file,
@@ -422,7 +449,7 @@ pub fn run() {
             set_locale,
             updater::check_update,
             updater::install_update,
-            ai::ai_chat_stream,
+            ai::ai_chat,
             ai::ai_cancel,
             ai::ai_test_connection
         ])

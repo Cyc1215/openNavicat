@@ -1,4 +1,8 @@
-//! OpenAI-compatible AI streaming client (configured for DeepSeek by default).
+//! OpenAI-compatible AI client (configured for DeepSeek by default).
+//!
+//! `ai_chat` is non-streaming on purpose: the frontend agent loop wants each
+//! round's tool calls back whole so it can run table lookups and SQL between
+//! rounds.
 
 use std::time::{Duration, Instant};
 
@@ -7,7 +11,6 @@ use futures::pin_mut;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::State;
-use tauri::ipc::Channel;
 use tokio::sync::watch;
 
 use crate::db::AppState;
@@ -15,9 +18,10 @@ use crate::error::DbError;
 use crate::i18n::{is_en, tr};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const FIRST_RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
-const CHUNK_TIMEOUT: Duration = Duration::from_secs(120);
 const TEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// Whole-request budget for `ai_chat`. Reasoning models can think for a long
+/// time before the first (and only) response arrives.
+const CHAT_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,16 +36,36 @@ pub struct AiConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiMessage {
     pub role: String,
-    pub content: String,
+    /// `None` on assistant messages that only carry tool calls.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// Set on `tool` messages: the id of the tool call being answered.
+    ///
+    /// Field names stay in the API's snake_case because this struct is
+    /// serialized straight into the request body; the aliases accept the
+    /// frontend's camelCase when command arguments are deserialized.
+    #[serde(default, alias = "toolCallId", skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    /// Echoed back on assistant messages that requested tool calls.
+    #[serde(default, alias = "toolCalls", skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum AiStreamEvent {
-    Reasoning { text: String },
-    Delta { text: String },
-    Done,
-    Error { message: String },
+#[serde(rename_all = "camelCase")]
+pub struct AiToolCall {
+    pub id: String,
+    pub name: String,
+    /// Raw JSON text of the call arguments; the caller parses it.
+    pub arguments: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatResult {
+    pub content: Option<String>,
+    pub tool_calls: Vec<AiToolCall>,
+    pub finish_reason: Option<String>,
 }
 
 fn chat_completions_url(base_url: &str) -> Result<String, DbError> {
@@ -81,9 +105,10 @@ fn validate_config(config: &AiConfig) -> Result<(String, String, String), DbErro
     Ok((url, api_key, model))
 }
 
-fn build_client() -> Result<reqwest::Client, DbError> {
+fn build_client(timeout: Duration) -> Result<reqwest::Client, DbError> {
     reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(timeout)
         .user_agent("openNavicat-ai")
         .build()
         .map_err(|e| {
@@ -120,115 +145,6 @@ fn extract_error_message(status: reqwest::StatusCode, body: &str) -> String {
     }
 }
 
-fn parse_sse_line(line: &str, channel: &Channel<AiStreamEvent>) -> Result<bool, DbError> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || trimmed.starts_with(':') {
-        return Ok(false);
-    }
-    let Some(data) = trimmed.strip_prefix("data:") else {
-        return Ok(false);
-    };
-    let payload = data.trim();
-    if payload == "[DONE]" {
-        return Ok(true);
-    }
-    let Ok(value) = serde_json::from_str::<Value>(payload) else {
-        return Ok(false);
-    };
-    if let Some(err_msg) = value
-        .get("error")
-        .and_then(|e| e.get("message"))
-        .and_then(Value::as_str)
-    {
-        return Err(DbError::new(err_msg.to_string()));
-    }
-    let Some(delta) = value
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|arr| arr.first())
-        .and_then(|choice| choice.get("delta"))
-    else {
-        return Ok(false);
-    };
-
-    if let Some(reasoning) = delta.get("reasoning_content").and_then(Value::as_str) {
-        if !reasoning.is_empty() {
-            let _ = channel.send(AiStreamEvent::Reasoning {
-                text: reasoning.to_string(),
-            });
-        }
-    }
-    if let Some(content) = delta.get("content").and_then(Value::as_str) {
-        if !content.is_empty() {
-            let _ = channel.send(AiStreamEvent::Delta {
-                text: content.to_string(),
-            });
-        }
-    }
-    Ok(false)
-}
-
-#[tauri::command]
-pub async fn ai_chat_stream(
-    state: State<'_, AppState>,
-    config: AiConfig,
-    messages: Vec<AiMessage>,
-    request_id: String,
-    channel: Channel<AiStreamEvent>,
-) -> Result<(), DbError> {
-    let (url, api_key, model) = match validate_config(&config) {
-        Ok(parts) => parts,
-        Err(err) => {
-            let _ = channel.send(AiStreamEvent::Error {
-                message: err.message.clone(),
-            });
-            return Err(err);
-        }
-    };
-
-    if messages.is_empty() {
-        let err = DbError::new(tr("消息内容不能为空", "Messages cannot be empty"));
-        let _ = channel.send(AiStreamEvent::Error {
-            message: err.message.clone(),
-        });
-        return Err(err);
-    }
-
-    let (cancel_tx, mut cancel_rx) = watch::channel(false);
-    state.register_ai_cancel(&request_id, cancel_tx);
-
-    let result = stream_inner(
-        &url,
-        &api_key,
-        &model,
-        config.temperature,
-        &messages,
-        &mut cancel_rx,
-        &channel,
-    )
-    .await;
-
-    let was_cancelled = *cancel_rx.borrow();
-    state.remove_ai_cancel(&request_id);
-
-    match result {
-        Ok(()) => {
-            if !was_cancelled {
-                let _ = channel.send(AiStreamEvent::Done);
-            }
-            Ok(())
-        }
-        Err(err) => {
-            if !was_cancelled {
-                let _ = channel.send(AiStreamEvent::Error {
-                    message: err.message.clone(),
-                });
-            }
-            Err(err)
-        }
-    }
-}
-
 async fn wait_cancelled(rx: &mut watch::Receiver<bool>) {
     while !*rx.borrow() {
         if rx.changed().await.is_err() {
@@ -237,143 +153,178 @@ async fn wait_cancelled(rx: &mut watch::Receiver<bool>) {
     }
 }
 
-async fn stream_inner(
+#[tauri::command]
+pub fn ai_cancel(state: State<'_, AppState>, request_id: String) {
+    state.cancel_ai(&request_id);
+}
+
+fn cancelled_error() -> DbError {
+    DbError::new(tr("AI 请求已取消", "AI request cancelled"))
+}
+
+#[tauri::command]
+pub async fn ai_chat(
+    state: State<'_, AppState>,
+    config: AiConfig,
+    messages: Vec<AiMessage>,
+    tools: Option<Value>,
+    request_id: String,
+) -> Result<AiChatResult, DbError> {
+    let (url, api_key, model) = validate_config(&config)?;
+    if messages.is_empty() {
+        return Err(DbError::new(tr("消息内容不能为空", "Messages cannot be empty")));
+    }
+
+    let (cancel_tx, mut cancel_rx) = watch::channel(false);
+    state.register_ai_cancel(&request_id, cancel_tx);
+
+    let result = chat_inner(
+        &url,
+        &api_key,
+        &model,
+        config.temperature,
+        &messages,
+        tools.as_ref(),
+        &mut cancel_rx,
+    )
+    .await;
+
+    let was_cancelled = *cancel_rx.borrow();
+    state.remove_ai_cancel(&request_id);
+
+    if was_cancelled {
+        return Err(cancelled_error());
+    }
+    result
+}
+
+async fn chat_inner(
     url: &str,
     api_key: &str,
     model: &str,
     temperature: Option<f64>,
     messages: &[AiMessage],
+    tools: Option<&Value>,
     cancel_rx: &mut watch::Receiver<bool>,
-    channel: &Channel<AiStreamEvent>,
-) -> Result<(), DbError> {
-    let client = build_client()?;
+) -> Result<AiChatResult, DbError> {
+    let client = build_client(CHAT_TIMEOUT)?;
 
     let mut body = json!({
         "model": model,
         "messages": messages,
-        "stream": true,
+        "stream": false,
     });
+    if let Some(tools) = tools {
+        body["tools"] = json!(tools);
+        body["tool_choice"] = json!("auto");
+    }
     if !model.to_lowercase().contains("reasoner") {
         if let Some(temp) = temperature {
             body["temperature"] = json!(temp);
         }
     }
 
-    let response = {
-        let send_fut = tokio::time::timeout(
-            FIRST_RESPONSE_TIMEOUT,
-            client
-                .post(url)
-                .bearer_auth(api_key)
-                .header("Accept", "text/event-stream")
-                .json(&body)
-                .send(),
-        );
-        let cancel_fut = wait_cancelled(cancel_rx);
-        pin_mut!(send_fut, cancel_fut);
+    let request_fut = async {
+        let response = client
+            .post(url)
+            .bearer_auth(api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| {
+                DbError::new(if is_en() {
+                    format!("Failed to connect to AI API: {e}")
+                } else {
+                    format!("连接 AI 接口失败：{e}")
+                })
+            })?;
 
-        match select(cancel_fut, send_fut).await {
-            Either::Left(_) => return Ok(()),
-            Either::Right((res, _)) => res
-                .map_err(|_| {
-                    DbError::new(tr(
-                        "连接 AI 接口超时，请检查网络或代理设置",
-                        "Timed out connecting to AI API. Check your network or proxy settings.",
-                    ))
-                })?
-                .map_err(|e| {
-                    DbError::new(if is_en() {
-                        format!("Failed to connect to AI API: {e}")
-                    } else {
-                        format!("连接 AI 接口失败：{e}")
-                    })
-                })?,
+        let status = response.status();
+        if !status.is_success() {
+            let err_body = response.text().await.unwrap_or_default();
+            return Err(DbError::new(extract_error_message(status, &err_body)));
         }
+
+        response.json::<Value>().await.map_err(|e| {
+            DbError::new(if is_en() {
+                format!("Failed to parse AI response: {e}")
+            } else {
+                format!("解析 AI 响应失败：{e}")
+            })
+        })
+    };
+    let cancel_fut = wait_cancelled(cancel_rx);
+    pin_mut!(request_fut, cancel_fut);
+
+    let payload = match select(cancel_fut, request_fut).await {
+        Either::Left(_) => return Err(cancelled_error()),
+        Either::Right((res, _)) => res?,
     };
 
-    let status = response.status();
-    if !status.is_success() {
-        let err_body = response.text().await.unwrap_or_default();
-        return Err(DbError::new(extract_error_message(status, &err_body)));
+    if let Some(msg) = payload
+        .get("error")
+        .and_then(|e| e.get("message"))
+        .and_then(Value::as_str)
+    {
+        return Err(DbError::new(msg.to_string()));
     }
 
-    let mut resp = response;
-    let mut byte_buf: Vec<u8> = Vec::with_capacity(4096);
+    let choice = payload
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first());
+    let message = choice.and_then(|c| c.get("message"));
+    let content = message
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string);
+    let finish_reason = choice
+        .and_then(|c| c.get("finish_reason"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
 
-    loop {
-        if *cancel_rx.borrow() {
-            return Ok(());
-        }
-
-        let next_chunk = {
-            let chunk_fut = tokio::time::timeout(CHUNK_TIMEOUT, resp.chunk());
-            let cancel_fut = wait_cancelled(cancel_rx);
-            pin_mut!(chunk_fut, cancel_fut);
-            match select(cancel_fut, chunk_fut).await {
-                Either::Left(_) => return Ok(()),
-                Either::Right((res, _)) => res
-                    .map_err(|_| {
-                        DbError::new(tr(
-                            "AI 响应超时，请稍后重试",
-                            "AI response timed out. Please try again later.",
-                        ))
-                    })?
-                    .map_err(|e| {
-                        DbError::new(if is_en() {
-                            format!("Failed to read AI response stream: {e}")
-                        } else {
-                            format!("读取 AI 响应流失败：{e}")
-                        })
-                    })?,
+    let mut tool_calls = Vec::new();
+    if let Some(calls) = message
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(Value::as_array)
+    {
+        for call in calls {
+            let function = call.get("function");
+            let name = function
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if name.is_empty() {
+                continue;
             }
-        };
-
-        let Some(chunk) = next_chunk else {
-            break;
-        };
-
-        byte_buf.extend_from_slice(&chunk);
-
-        while let Some(newline_pos) = byte_buf.iter().position(|&b| b == b'\n') {
-            let line_bytes: Vec<u8> = byte_buf.drain(..=newline_pos).collect();
-            let line = String::from_utf8_lossy(&line_bytes);
-            if parse_sse_line(&line, channel)? {
-                return Ok(());
-            }
-            if *cancel_rx.borrow() {
-                return Ok(());
-            }
+            tool_calls.push(AiToolCall {
+                id: call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                name: name.to_string(),
+                arguments: function
+                    .and_then(|f| f.get("arguments"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            });
         }
     }
 
-    if !byte_buf.is_empty() && !*cancel_rx.borrow() {
-        let line = String::from_utf8_lossy(&byte_buf);
-        let _ = parse_sse_line(&line, channel)?;
-    }
-
-    Ok(())
-}
-
-#[tauri::command]
-pub fn ai_cancel(state: State<'_, AppState>, request_id: String) {
-    state.cancel_ai(&request_id);
+    Ok(AiChatResult {
+        content,
+        tool_calls,
+        finish_reason,
+    })
 }
 
 #[tauri::command]
 pub async fn ai_test_connection(config: AiConfig) -> Result<String, DbError> {
     let (url, api_key, model) = validate_config(&config)?;
-    let client = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(TEST_TIMEOUT)
-        .user_agent("openNavicat-ai")
-        .build()
-        .map_err(|e| {
-            DbError::new(if is_en() {
-                format!("Failed to create HTTP client: {e}")
-            } else {
-                format!("创建 HTTP 客户端失败：{e}")
-            })
-        })?;
+    let client = build_client(TEST_TIMEOUT)?;
 
     let body = json!({
         "model": model,
@@ -425,4 +376,49 @@ pub async fn ai_test_connection(config: AiConfig) -> Result<String, DbError> {
     } else {
         format!("连接成功 · 模型：{echoed_model} · 耗时 {elapsed_ms} ms")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The frontend sends camelCase; the API must receive snake_case.
+    #[test]
+    fn ai_message_accepts_camel_case_and_emits_snake_case() {
+        let tool: AiMessage = serde_json::from_value(json!({
+            "role": "tool",
+            "toolCallId": "call_1",
+            "content": "{\"rowCount\":1}"
+        }))
+        .unwrap();
+        let wire = serde_json::to_value(&tool).unwrap();
+        assert_eq!(wire["tool_call_id"], "call_1");
+        assert!(wire.get("toolCallId").is_none());
+
+        let assistant: AiMessage = serde_json::from_value(json!({
+            "role": "assistant",
+            "content": null,
+            "toolCalls": [{
+                "id": "call_1",
+                "type": "function",
+                "function": { "name": "execute_sql", "arguments": "{}" }
+            }]
+        }))
+        .unwrap();
+        let wire = serde_json::to_value(&assistant).unwrap();
+        assert!(wire["tool_calls"].is_array());
+        assert!(wire.get("toolCalls").is_none());
+        assert!(wire["content"].is_null());
+    }
+
+    #[test]
+    fn plain_messages_carry_only_role_and_content() {
+        let user: AiMessage = serde_json::from_value(json!({
+            "role": "user",
+            "content": "hi"
+        }))
+        .unwrap();
+        let wire = serde_json::to_value(&user).unwrap();
+        assert_eq!(wire, json!({ "role": "user", "content": "hi" }));
+    }
 }

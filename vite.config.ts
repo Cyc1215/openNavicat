@@ -9,7 +9,7 @@ export default defineConfig(() => ({
   plugins: [react()],
   build: {
     rolldownOptions: {
-      input: ["index.html", "sync.html", "splash.html"],
+      input: ["index.html", "sync.html", "ai.html", "splash.html"],
     },
   },
 

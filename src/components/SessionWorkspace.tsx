@@ -8,14 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { api, toDbError } from "../api";
-import {
-  buildResultPrompt,
-  buildSqlOptimizePrompt,
-  buildSummaryPrompt,
-} from "../ai/summarize";
 import { formatLocaleNumber, t as translateGlobal, useI18n } from "../i18n";
 import type {
-  AiSettings,
   ColumnInfo,
   DbError,
   DbType,
@@ -28,7 +22,6 @@ import type {
   TableInfo,
   TablePage,
 } from "../types";
-import AiDrawer, { type AiAnalysisTrigger } from "./AiDrawer";
 import ColumnsTable from "./ColumnsTable";
 import IndexTable from "./IndexTable";
 import ResultGrid from "./ResultGrid";
@@ -36,15 +29,19 @@ import SqlEditor from "./SqlEditor";
 
 type TableTab = "data" | "structure" | "index";
 
+interface SqlTabItem {
+  id: number;
+  kind: "sql";
+  profileId: string;
+  database: string;
+  title: string;
+  initialSql: string;
+  /** Pending request to replace the editor content, e.g. from the AI chat window. */
+  sqlRequest: SqlRequest | null;
+}
+
 type TabItem =
-  | {
-      id: number;
-      kind: "sql";
-      profileId: string;
-      database: string;
-      title: string;
-      initialSql: string;
-    }
+  | SqlTabItem
   | {
       id: number;
       kind: "table";
@@ -63,6 +60,15 @@ export interface ConnectedSessionEntry {
   session: SessionInfo;
   selectedDatabase: string;
   refreshToken: number;
+}
+
+export interface SqlRequest {
+  sql: string;
+  run: boolean;
+  /** Connection and database the SQL was written for; the tab is aligned to them. */
+  profileId: string;
+  database: string;
+  nonce: number;
 }
 
 export type ViewRequest =
@@ -526,8 +532,7 @@ interface Props {
   activeDatabase: string;
   viewRequest: ViewRequest | null;
   tableMutation: TableMutation | null;
-  aiSettings: AiSettings;
-  onOpenAiSettings: () => void;
+  sqlRequest: SqlRequest | null;
   onSelectedDatabaseChange: (profileId: string, database: string) => void;
   onActiveConnectionChange: (profileId: string) => void;
   onActiveTableChange: (
@@ -548,8 +553,7 @@ export default function SessionWorkspace({
   activeDatabase,
   viewRequest,
   tableMutation,
-  aiSettings,
-  onOpenAiSettings,
+  sqlRequest,
   onSelectedDatabaseChange,
   onActiveConnectionChange,
   onActiveTableChange,
@@ -573,7 +577,7 @@ export default function SessionWorkspace({
       ? activeDatabase
       : (objectsEntry?.selectedDatabase ?? "");
 
-  function makeSqlTab(profileId: string, database: string, sqlText: string): TabItem {
+  function makeSqlTab(profileId: string, database: string, sqlText: string): SqlTabItem {
     nextIdRef.current += 1;
     return {
       id: nextIdRef.current,
@@ -582,6 +586,7 @@ export default function SessionWorkspace({
       database,
       title: "",
       initialSql: sqlText,
+      sqlRequest: null,
     };
   }
 
@@ -634,6 +639,7 @@ export default function SessionWorkspace({
         database: initialDb,
         title: "",
         initialSql: viewRequest.sql ?? "",
+        sqlRequest: null,
       };
       return { tabs: [first], activeTabId: first.id };
     }
@@ -642,6 +648,28 @@ export default function SessionWorkspace({
 
   const lastRequestNonce = useRef(viewRequest?.nonce ?? 0);
   const lastMutationNonce = useRef(tableMutation?.nonce ?? 0);
+  const lastSqlRequestNonce = useRef(sqlRequest?.nonce ?? 0);
+
+  useEffect(() => {
+    if (!sqlRequest || sqlRequest.nonce === lastSqlRequestNonce.current) return;
+    lastSqlRequestNonce.current = sqlRequest.nonce;
+    const { profileId, database: requestDatabase } = sqlRequest;
+
+    setTabState((prev) => {
+      const active = prev.tabs.find((tab) => tab.id === prev.activeTabId);
+      const target =
+        active?.kind === "sql" ? active : makeSqlTab(profileId, requestDatabase, "");
+      // The SQL is only valid where it was generated, so re-point the tab there.
+      const next: SqlTabItem = { ...target, profileId, database: requestDatabase, sqlRequest };
+      return active === target
+        ? { ...prev, tabs: prev.tabs.map((tab) => (tab.id === target.id ? next : tab)) }
+        : { tabs: [...prev.tabs, next], activeTabId: next.id };
+    });
+    const entry = sessions.find((item) => item.profileId === profileId);
+    if (entry && entry.selectedDatabase !== requestDatabase) {
+      onSelectedDatabaseChange(profileId, requestDatabase);
+    }
+  }, [sqlRequest, sessions, onSelectedDatabaseChange]);
 
   useEffect(() => {
     if (!tableMutation || tableMutation.nonce === lastMutationNonce.current) return;
@@ -1090,8 +1118,7 @@ export default function SessionWorkspace({
                   });
                   onActiveConnectionChange(nextProfileId);
                 }}
-                aiSettings={aiSettings}
-                onOpenAiSettings={onOpenAiSettings}
+                sqlRequest={tab.sqlRequest}
               />
             ) : (
               <TableTabPane
@@ -1169,8 +1196,7 @@ function SqlTabPane({
   connections,
   connectionId,
   onConnectionChange,
-  aiSettings,
-  onOpenAiSettings,
+  sqlRequest,
 }: {
   dbType: DbType;
   sessionId: string;
@@ -1182,12 +1208,18 @@ function SqlTabPane({
   connections: { id: string; name: string }[];
   connectionId: string;
   onConnectionChange: (id: string) => void;
-  aiSettings: AiSettings;
-  onOpenAiSettings: () => void;
+  sqlRequest: SqlRequest | null;
 }) {
   const { t, formatNumber } = useI18n();
   const [schema, setSchema] = useState<Record<string, string[]>>({});
   const [sql, setSql] = useState(initialSql);
+
+  const sqlRequestNonce = sqlRequest?.nonce;
+  useEffect(() => {
+    if (!sqlRequest?.sql) return;
+    setSql(sqlRequest.sql);
+    if (sqlRequest.run) void runSql(sqlRequest.sql);
+  }, [sqlRequestNonce, sqlRequest]);
 
   useEffect(() => {
     if (!database) {
@@ -1226,9 +1258,6 @@ function SqlTabPane({
       setResultSets((prev) => reorderItems(prev, fromId, targetIndex));
     },
   });
-  const [aiOpen, setAiOpen] = useState(false);
-  const [aiTrigger, setAiTrigger] = useState<AiAnalysisTrigger | null>(null);
-  const aiNonceRef = useRef(1);
   const dataRequest = useRef(0);
   const runningRef = useRef(false);
   const paneRef = useRef<HTMLElement>(null);
@@ -1366,65 +1395,6 @@ function SqlTabPane({
     typeof resultTab === "number"
       ? (resultSets.find((item) => item.id === resultTab) ?? null)
       : null;
-  const targetResultSet = activeResultSet ?? resultSets[resultSets.length - 1] ?? null;
-  const hasResult = resultSets.length > 0;
-  const hasSummary = batchRows.length > 0;
-  const hasError = sqlLoad.status === "error" || batchRows.some((r) => r.failed);
-
-  useEffect(() => {
-    if (!aiSettings.enabled) {
-      setAiOpen(false);
-      setAiTrigger(null);
-    }
-  }, [aiSettings.enabled]);
-
-  function triggerAi(kind: "summary" | "result" | "optimize" | "error") {
-    let built: { label: string; contextText: string; userPrompt: string } | null = null;
-    if (kind === "summary" && hasSummary) {
-      built = buildSummaryPrompt(
-        database,
-        batchRows,
-        targetResultSet?.result ?? null,
-        sqlLoad.status === "error" ? sqlLoad.error : null,
-        schema,
-      );
-    } else if (kind === "result" && targetResultSet) {
-      built = buildResultPrompt(
-        database,
-        targetResultSet.sql,
-        targetResultSet.result,
-        aiSettings,
-        schema,
-      );
-    } else if (kind === "error") {
-      const err: DbError | null =
-        sqlLoad.status === "error" ? sqlLoad.error : null;
-      const errSql = batchRows.find((r) => r.failed)?.sql ?? sql;
-      built = buildSqlOptimizePrompt(database, errSql, schema, err);
-    } else if (kind === "optimize" && sql.trim()) {
-      built = buildSqlOptimizePrompt(database, sql, schema, null);
-    } else if (sql.trim()) {
-      built = buildSqlOptimizePrompt(database, sql, schema, null);
-    }
-
-    setAiOpen(true);
-    if (built) {
-      aiNonceRef.current += 1;
-      setAiTrigger({ nonce: aiNonceRef.current, ...built });
-    }
-  }
-
-  function handleSmartAnalyze() {
-    if (activeResultSet) {
-      triggerAi("result");
-    } else if (hasSummary) {
-      triggerAi("summary");
-    } else if (sql.trim()) {
-      triggerAi(hasError ? "error" : "optimize");
-    } else {
-      setAiOpen((open) => !open);
-    }
-  }
 
   return (
     <section className="pane" ref={paneRef}>
@@ -1487,18 +1457,6 @@ function SqlTabPane({
                   );
                 })}
               </div>
-              {aiSettings.enabled && (
-                <button
-                  type="button"
-                  className="ai-trigger-btn"
-                  style={{ marginLeft: "auto" }}
-                  onClick={() => triggerAi(activeResultSet ? "result" : "summary")}
-                  title={t("workspace.aiAnalyzeBtnTitle")}
-                >
-                  <span className="ai-spark">✦</span>
-                  {activeResultSet ? t("workspace.aiAnalyzeResult") : t("workspace.aiAnalyzeSummary")}
-                </button>
-              )}
             </div>
           )}
           {batchRows.length > 0 ? (
@@ -1563,36 +1521,8 @@ function SqlTabPane({
                         : describeResult(sqlLoad.data)
                       : t("common.ready")}
             </div>
-            {aiSettings.enabled && (
-              <button
-                type="button"
-                className={`ai-trigger-btn${aiOpen ? " active" : ""}`}
-                onClick={handleSmartAnalyze}
-                title={t("workspace.aiAssistantTitle")}
-              >
-                <span className="ai-spark">✦</span>
-                {t("workspace.aiAssistant")}
-              </button>
-            )}
           </div>
         </div>
-        {aiSettings.enabled && aiOpen && (
-          <AiDrawer
-            aiSettings={aiSettings}
-            trigger={aiTrigger}
-            hasSummary={hasSummary}
-            hasResult={hasResult}
-            hasError={hasError}
-            hasSql={Boolean(sql.trim())}
-            onQuickAction={triggerAi}
-            onApplySql={(nextSql) => setSql(nextSql)}
-            onOpenSettings={onOpenAiSettings}
-            onClose={() => {
-              setAiOpen(false);
-              setAiTrigger(null);
-            }}
-          />
-        )}
       </div>
     </section>
   );
