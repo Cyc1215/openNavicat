@@ -67,6 +67,18 @@ async fn list_database_columns(
 }
 
 #[tauri::command]
+async fn search_columns(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    keyword: String,
+    limit: Option<u32>,
+) -> Result<Vec<db::ColumnSearchHit>, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::search_columns(&pool, &database, &keyword, limit.unwrap_or(80)).await
+}
+
+#[tauri::command]
 async fn list_indexes(
     state: State<'_, AppState>,
     session_id: String,
@@ -100,6 +112,26 @@ async fn run_sql(
 ) -> Result<QueryResult, DbError> {
     let pool = state.pool(&session_id).await?;
     db::run_sql(&pool, database.as_deref(), &sql).await
+}
+
+#[tauri::command]
+async fn run_ai_sql(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: Option<String>,
+    sql: String,
+    max_rows: Option<usize>,
+    timeout_secs: Option<u64>,
+) -> Result<QueryResult, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::run_ai_sql(
+        &pool,
+        database.as_deref(),
+        &sql,
+        max_rows.unwrap_or(200),
+        timeout_secs.unwrap_or(30),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -420,9 +452,11 @@ pub fn run() {
             list_tables,
             list_columns,
             list_database_columns,
+            search_columns,
             list_indexes,
             fetch_table_page,
             run_sql,
+            run_ai_sql,
             list_databases_for_params,
             compare_schema,
             execute_schema_sync,

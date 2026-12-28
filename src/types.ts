@@ -86,6 +86,13 @@ export interface TableColumnRef {
   columnName: string;
 }
 
+export interface ColumnSearchHit {
+  tableName: string;
+  columnName: string;
+  columnType: string;
+  comment: string;
+}
+
 export interface ColumnInfo {
   name: string;
   ordinal: number;
@@ -221,9 +228,22 @@ export interface AiToolCallRef {
   function: { name: string; arguments: string };
 }
 
+export interface AiUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export type AiStreamEvent =
+  | { kind: "reasoning"; delta: string }
+  | { kind: "content"; delta: string }
+  | { kind: "toolCall"; index: number; name: string };
+
 export interface AiMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
+  /** Thinking text returned by reasoning models (e.g. DeepSeek thinking mode). */
+  reasoningContent?: string | null;
   /** Set on `tool` messages: the id of the tool call being answered. */
   toolCallId?: string;
   /** Echoed back on assistant messages that requested tool calls. */
@@ -232,8 +252,10 @@ export interface AiMessage {
 
 export interface AiChatResult {
   content: string | null;
+  reasoningContent: string | null;
   toolCalls: AiToolCall[];
   finishReason: string | null;
+  usage: AiUsage | null;
 }
 
 export interface SqlBatchRow {

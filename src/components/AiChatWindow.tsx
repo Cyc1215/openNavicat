@@ -2,24 +2,31 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { api, toDbError } from "../api";
-import { runAgent, type AgentStep, type RunOutcome } from "../ai/agent";
 import {
-  emitApplySql,
+  runAgent,
+  type AgentStep,
+  type AgentTurnMemory,
+  type RunOutcome,
+} from "../ai/agent";
+import {
   emitOpenSettings,
   emitReady,
   listenForContext,
   type AiChatContext,
 } from "../ai/bridge";
-import { isReadOnlyQuery, stripSqlBlocks } from "../ai/sqlGuard";
 import { useI18n } from "../i18n";
 import { applySettings, loadSettings } from "../settings";
-import type { AiMessage, AiSettings, DbType } from "../types";
+import type { AiSettings, AiUsage, DbType, QueryResult } from "../types";
+import MarkdownView from "./MarkdownView";
 import ResultGrid from "./ResultGrid";
+import SqlCodeBlock from "./SqlCodeBlock";
 
 const STEP_ICONS: Record<AgentStep["type"], string> = {
   think: "✦",
   search_tables: "⌕",
+  search_columns: "▤",
   describe_table: "▦",
+  sample_rows: "◫",
   execute_sql: "▶",
 };
 
@@ -28,12 +35,18 @@ interface Turn {
   request: string;
   status: "running" | "done" | "error" | "stopped";
   steps: AgentStep[];
+  streamContent: string;
   answer: string | null;
   sql: string | null;
+  lastResult: QueryResult | null;
+  tablesUsed: string[];
+  usage: AiUsage | null;
+  compacted: boolean;
   error: string | null;
   profileId: string;
   connectionName: string;
   database: string;
+  dbType: DbType;
 }
 
 type Selection = { profileId: string | null; database: string };
@@ -44,6 +57,11 @@ function copyText(text: string) {
   }
 }
 
+function formatTokens(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
 export default function AiChatWindow() {
   const { t } = useI18n();
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadSettings().ai);
@@ -52,8 +70,10 @@ export default function AiChatWindow() {
   const [input, setInput] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [running, setRunning] = useState(false);
-  const [collapsedSteps, setCollapsedSteps] = useState<Set<number>>(new Set());
-  const [openResults, setOpenResults] = useState<Set<string>>(new Set());
+  const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set());
+  const [expandedStepReasonings, setExpandedStepReasonings] = useState<Set<string>>(new Set());
+  const [openStepResults, setOpenStepResults] = useState<Set<string>>(new Set());
+  const [collapsedMainResults, setCollapsedMainResults] = useState<Set<number>>(new Set());
 
   const aliveRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
@@ -75,6 +95,8 @@ export default function AiChatWindow() {
   const dbType: DbType = connection?.dbType ?? "mysql";
   const hasKey = aiSettings.apiKey.trim().length > 0;
   const canSend = !running && hasKey && connection !== null && database !== "";
+
+  const latestUsage = [...turns].reverse().find((turn) => turn.usage)?.usage ?? null;
 
   const adoptContext = useCallback((next: AiChatContext) => {
     if (!aliveRef.current) return;
@@ -142,21 +164,19 @@ export default function AiChatWindow() {
   function handleMessagesScroll() {
     const el = messagesRef.current;
     if (!el) return;
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
   }
 
   const turnCount = turns.length;
   useEffect(() => {
     const el = messagesRef.current;
     if (!el) return;
-    // A new question always jumps to the end; otherwise only follow the stream
-    // while the user has not scrolled up to read.
     if (turnCount > lastTurnCountRef.current || stickToBottomRef.current) {
       el.scrollTop = el.scrollHeight;
       stickToBottomRef.current = true;
     }
     lastTurnCountRef.current = turnCount;
-  }, [turnCount, turns, openResults, collapsedSteps]);
+  }, [turnCount, turns, openStepResults, expandedSteps, expandedStepReasonings, collapsedMainResults]);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -170,6 +190,15 @@ export default function AiChatWindow() {
     setTurns((prev) => prev.map((turn) => (turn.id === id ? { ...turn, ...patch } : turn)));
   }
 
+  function clearConversation() {
+    if (running) abortRef.current?.abort();
+    setTurns([]);
+    setExpandedSteps(new Set());
+    setExpandedStepReasonings(new Set());
+    setOpenStepResults(new Set());
+    setCollapsedMainResults(new Set());
+  }
+
   async function send(text = input) {
     const request = text.trim();
     if (!request || running) return;
@@ -178,6 +207,9 @@ export default function AiChatWindow() {
     const turnId = nextTurnId.current++;
     const sessionId = connection.sessionId;
     const targetDatabase = database;
+    const targetProfileId = connection.profileId;
+    const targetDbType = dbType;
+
     setTurns((prev) => [
       ...prev,
       {
@@ -185,30 +217,44 @@ export default function AiChatWindow() {
         request,
         status: "running",
         steps: [],
+        streamContent: "",
         answer: null,
         sql: null,
+        lastResult: null,
+        tablesUsed: [],
+        usage: null,
+        compacted: false,
         error: null,
-        profileId: connection.profileId,
+        profileId: targetProfileId,
         connectionName: connection.name,
         database: targetDatabase,
+        dbType: targetDbType,
       },
     ]);
     setInput("");
     setRunning(true);
 
-    // Only finished exchanges become context; tool chatter stays out to save tokens.
-    const history: AiMessage[] = turns
-      .filter((turn) => turn.status === "done" && turn.answer)
-      .flatMap((turn) => [
-        { role: "user" as const, content: turn.request },
-        { role: "assistant" as const, content: turn.answer ?? "" },
-      ]);
+    // Keep structured history only from the same connection & database so schema
+    // assumptions never bleed across databases.
+    const history: AgentTurnMemory[] = turns
+      .filter(
+        (turn) =>
+          turn.status === "done" &&
+          turn.profileId === targetProfileId &&
+          turn.database === targetDatabase,
+      )
+      .map((turn) => ({
+        request: turn.request,
+        sql: turn.sql,
+        answer: turn.answer,
+        tablesUsed: turn.tablesUsed,
+      }));
 
     const controller = new AbortController();
     abortRef.current = controller;
     const runSql = async (sql: string): Promise<RunOutcome> => {
       try {
-        const result = await api.runSql(sessionId, sql, targetDatabase);
+        const result = await api.runAiSql(sessionId, sql, targetDatabase, 200, 30);
         return { results: [result], error: null };
       } catch (error) {
         const dbError = toDbError(error);
@@ -220,19 +266,35 @@ export default function AiChatWindow() {
       request,
       sessionId,
       database: targetDatabase,
-      dbType,
+      dbType: targetDbType,
       aiSettings,
       history,
       runSql,
       onSteps: (steps) => patchTurn(turnId, { steps }),
+      onStream: (stream) =>
+        patchTurn(turnId, {
+          streamContent: stream.content,
+        }),
       signal: controller.signal,
     });
+
     patchTurn(turnId, {
       status: outcome.stopped ? "stopped" : outcome.error ? "error" : "done",
       answer: outcome.answer,
+      streamContent: "",
       sql: outcome.sql,
+      lastResult: outcome.lastResult,
+      tablesUsed: outcome.tablesUsed,
+      usage: outcome.usage,
+      compacted: outcome.compacted,
       error: outcome.error,
     });
+
+    // Auto-collapse big results (>50 rows) to keep chat readable; keep <=50 rows open.
+    if (outcome.lastResult && outcome.lastResult.rows.length > 50) {
+      setCollapsedMainResults((prev) => new Set(prev).add(turnId));
+    }
+
     if (aliveRef.current) setRunning(false);
   }
 
@@ -245,20 +307,11 @@ export default function AiChatWindow() {
     }
   }
 
-  function toggleStepGroup(turnId: number) {
-    setCollapsedSteps((prev) => {
+  function toggleSet<T>(setter: React.Dispatch<React.SetStateAction<Set<T>>>, value: T) {
+    setter((prev) => {
       const next = new Set(prev);
-      if (next.has(turnId)) next.delete(turnId);
-      else next.add(turnId);
-      return next;
-    });
-  }
-
-  function toggleResult(key: string) {
-    setOpenResults((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
       return next;
     });
   }
@@ -280,16 +333,6 @@ export default function AiChatWindow() {
   }
 
   const examples = [t("aiChat.example1"), t("aiChat.example2"), t("aiChat.example3")];
-
-  // Results only make sense where they were generated, so tell the main window.
-  function applyTurnSql(turn: Turn, run: boolean) {
-    void emitApplySql({
-      sql: turn.sql ?? "",
-      run,
-      profileId: turn.profileId,
-      database: turn.database,
-    }).catch(() => undefined);
-  }
 
   return (
     <div className="ai-chat-host">
@@ -321,6 +364,26 @@ export default function AiChatWindow() {
           ))}
         </select>
         <span className="ai-chat-header-hint">{t("aiChat.headerHint")}</span>
+        {latestUsage && (
+          <span
+            className="ai-chat-token-badge"
+            title={t("aiChat.tokensTitle", {
+              prompt: latestUsage.promptTokens,
+              completion: latestUsage.completionTokens,
+            })}
+          >
+            {formatTokens(latestUsage.totalTokens)} tok
+          </span>
+        )}
+        <button
+          type="button"
+          className="ai-chat-clear"
+          disabled={turns.length === 0}
+          title={t("aiChat.clearTitle")}
+          onClick={clearConversation}
+        >
+          {t("aiChat.clear")}
+        </button>
       </header>
 
       {!hasKey && (
@@ -361,18 +424,44 @@ export default function AiChatWindow() {
           </div>
         )}
 
-        {turns.map((turn) => {
-          const stepsOpen = turn.status === "running" || !collapsedSteps.has(turn.id);
-          const explanation = turn.answer ? stripSqlBlocks(turn.answer) : "";
+        {turns.map((turn, turnIndex) => {
+          const prevTurn = turnIndex > 0 ? turns[turnIndex - 1] : null;
+          const switchedContext =
+            prevTurn !== null &&
+            (prevTurn.profileId !== turn.profileId || prevTurn.database !== turn.database);
+          const stepsOpen = turn.status === "running" || expandedSteps.has(turn.id);
+          const mainResultOpen = !collapsedMainResults.has(turn.id);
+          const displayAnswer = turn.status === "running" ? turn.streamContent : turn.answer;
+          const hasSqlCard = turn.status !== "running" && Boolean(turn.sql);
+
           return (
             <div className="ai-chat-turn" key={turn.id}>
+              {switchedContext && (
+                <div className="ai-chat-context-divider">
+                  <span>
+                    {t("aiChat.contextSwitched", {
+                      connection: turn.connectionName,
+                      database: turn.database,
+                    })}
+                  </span>
+                </div>
+              )}
+
               <div className="ai-chat-user">
                 <div className="ai-chat-bubble">{turn.request}</div>
               </div>
 
               <div className={`ai-chat-assistant ${turn.status}`}>
                 <div className="ai-chat-turn-meta">
-                  {t("aiChat.turnContext", { connection: turn.connectionName, database: turn.database })}
+                  <span>
+                    {t("aiChat.turnContext", {
+                      connection: turn.connectionName,
+                      database: turn.database,
+                    })}
+                  </span>
+                  {turn.compacted && (
+                    <span className="ai-chat-meta-tag">{t("aiChat.compacted")}</span>
+                  )}
                 </div>
 
                 {turn.steps.length > 0 && (
@@ -380,7 +469,7 @@ export default function AiChatWindow() {
                     <button
                       type="button"
                       className="ai-chat-steps-toggle"
-                      onClick={() => toggleStepGroup(turn.id)}
+                      onClick={() => toggleSet(setExpandedSteps, turn.id)}
                     >
                       <span className="ai-chat-caret">{stepsOpen ? "▾" : "▸"}</span>
                       {turn.status === "running"
@@ -390,8 +479,11 @@ export default function AiChatWindow() {
                     {stepsOpen && (
                       <ol className="ai-chat-step-list">
                         {turn.steps.map((step) => {
-                          const resultKey = `${turn.id}:${step.id}`;
-                          const showResult = openResults.has(resultKey);
+                          const stepKey = `${turn.id}:${step.id}`;
+                          const showResult = openStepResults.has(stepKey);
+                          const showReasoning =
+                            Boolean(step.reasoning) &&
+                            (step.status === "running" || expandedStepReasonings.has(stepKey));
                           return (
                             <li key={step.id} className={`ai-chat-step ${step.status}`}>
                               <span className="ai-chat-step-icon" aria-hidden="true">
@@ -404,15 +496,35 @@ export default function AiChatWindow() {
                               {step.status !== "running" && step.detail && (
                                 <span className="ai-chat-step-detail">{step.detail}</span>
                               )}
+                              {step.reasoning && step.status !== "running" && (
+                                <button
+                                  type="button"
+                                  className="ai-chat-link"
+                                  onClick={() => toggleSet(setExpandedStepReasonings, stepKey)}
+                                >
+                                  {showReasoning
+                                    ? `${t("aiChat.thinkingDone")} ▴`
+                                    : `${t("aiChat.thinkingDone")} ▾`}
+                                </button>
+                              )}
                               {step.error && <span className="ai-chat-step-error">{step.error}</span>}
+                              {showReasoning && step.reasoning && (
+                                <div className="ai-chat-step-reasoning">{step.reasoning}</div>
+                              )}
                               {step.sql && (
                                 <>
-                                  <pre className="ai-chat-step-sql">{step.sql}</pre>
+                                  <div className="ai-chat-step-sql-wrap">
+                                    <SqlCodeBlock
+                                      code={step.sql}
+                                      dbType={turn.dbType}
+                                      maxHeight={160}
+                                    />
+                                  </div>
                                   {step.result && (
                                     <button
                                       type="button"
                                       className="ai-chat-link"
-                                      onClick={() => toggleResult(resultKey)}
+                                      onClick={() => toggleSet(setOpenStepResults, stepKey)}
                                     >
                                       {showResult
                                         ? t("aiChat.hideResult")
@@ -421,7 +533,10 @@ export default function AiChatWindow() {
                                   )}
                                   {showResult && step.result && (
                                     <div className="ai-chat-result">
-                                      <ResultGrid columns={step.result.columns} rows={step.result.rows} />
+                                      <ResultGrid
+                                        columns={step.result.columns}
+                                        rows={step.result.rows}
+                                      />
                                     </div>
                                   )}
                                 </>
@@ -434,14 +549,16 @@ export default function AiChatWindow() {
                   </div>
                 )}
 
-                {turn.status === "running" && turn.steps.length === 0 && (
+                {turn.status === "running" &&
+                  !turn.streamContent &&
+                  turn.steps.length === 0 && (
                   <div className="ai-chat-note">
                     <span className="ai-chat-spinner" aria-hidden="true" />
                     {t("aiChat.running")}
                   </div>
                 )}
 
-                {turn.sql && (
+                {hasSqlCard && turn.sql && (
                   <div className="ai-chat-answer">
                     <div className="ai-chat-answer-head">
                       <span>{t("aiChat.finalSql")}</span>
@@ -452,46 +569,81 @@ export default function AiChatWindow() {
                       >
                         {t("common.copy")}
                       </button>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        title={t("aiChat.applyTitle")}
-                        onClick={() => applyTurnSql(turn, false)}
-                      >
-                        {t("aiChat.apply")}
-                      </button>
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={!isReadOnlyQuery(turn.sql)}
-                        title={
-                          isReadOnlyQuery(turn.sql) ? t("aiChat.runTitle") : t("aiChat.notReadOnly")
-                        }
-                        onClick={() => applyTurnSql(turn, true)}
-                      >
-                        {t("aiChat.run")}
-                      </button>
                     </div>
-                    <pre className="ai-chat-code">{turn.sql}</pre>
+                    <SqlCodeBlock code={turn.sql} dbType={turn.dbType} maxHeight={260} lineNumbers />
                   </div>
                 )}
 
-                {(explanation || (!turn.sql && turn.answer)) && (
-                  <div className="ai-chat-text">{explanation || turn.answer}</div>
+                {turn.status !== "running" && turn.lastResult && (
+                  <div className="ai-chat-main-result">
+                    <button
+                      type="button"
+                      className="ai-chat-result-toggle"
+                      onClick={() => toggleSet(setCollapsedMainResults, turn.id)}
+                    >
+                      <span className="ai-chat-caret">{mainResultOpen ? "▾" : "▸"}</span>
+                      <span>
+                        {t("aiChat.resultSummary", {
+                          rows: turn.lastResult.rows.length,
+                          ms: turn.lastResult.elapsedMs,
+                        })}
+                        {turn.lastResult.truncated ? ` · ${t("aiChat.resultTruncated")}` : ""}
+                      </span>
+                    </button>
+                    {mainResultOpen && (
+                      <div className="ai-chat-result-panel">
+                        <ResultGrid
+                          columns={turn.lastResult.columns}
+                          rows={turn.lastResult.rows}
+                        />
+                      </div>
+                    )}
+                  </div>
                 )}
 
-                {turn.status === "stopped" && <div className="ai-chat-note">{t("aiChat.stopped")}</div>}
+                {displayAnswer && (
+                  <div className="ai-chat-text">
+                    <MarkdownView
+                      text={displayAnswer}
+                      dbType={turn.dbType}
+                      hideSqlBlocks={hasSqlCard}
+                    />
+                  </div>
+                )}
+
+                {turn.status === "stopped" && (
+                  <div className="ai-chat-note">
+                    <span>{t("aiChat.stopped")}</span>
+                    <button
+                      type="button"
+                      className="ai-chat-link"
+                      disabled={!canSend}
+                      onClick={() => void send(turn.request)}
+                    >
+                      {t("aiChat.retry")}
+                    </button>
+                  </div>
+                )}
 
                 {turn.error && (
                   <div className="ai-chat-error">
                     <span>{turn.error}</span>
-                    {!hasKey && (
+                    {!hasKey ? (
                       <button
                         type="button"
                         className="secondary-button"
                         onClick={() => void emitOpenSettings().catch(() => undefined)}
                       >
                         {t("aiChat.goToSettings")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={!canSend}
+                        onClick={() => void send(turn.request)}
+                      >
+                        {t("aiChat.retry")}
                       </button>
                     )}
                   </div>

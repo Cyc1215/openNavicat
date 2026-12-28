@@ -3,7 +3,9 @@ import type {
   AiChatResult,
   AiConfig,
   AiMessage,
+  AiStreamEvent,
   CharsetInfo,
+  ColumnSearchHit,
   DatabaseMeta,
   FilterCondition,
   ColumnInfo,
@@ -54,6 +56,9 @@ export const api = {
   listDatabaseColumns: (sessionId: string, database: string) =>
     invoke<TableColumnRef[]>("list_database_columns", { sessionId, database }),
 
+  searchColumns: (sessionId: string, database: string, keyword: string, limit = 80) =>
+    invoke<ColumnSearchHit[]>("search_columns", { sessionId, database, keyword, limit }),
+
   listIndexes: (sessionId: string, database: string, table: string) =>
     invoke<IndexInfo[]>("list_indexes", { sessionId, database, table }),
 
@@ -68,6 +73,21 @@ export const api = {
 
   runSql: (sessionId: string, sql: string, database?: string | null) =>
     invoke<QueryResult>("run_sql", { sessionId, sql, database: database ?? null }),
+
+  runAiSql: (
+    sessionId: string,
+    sql: string,
+    database?: string | null,
+    maxRows = 200,
+    timeoutSecs = 30,
+  ) =>
+    invoke<QueryResult>("run_ai_sql", {
+      sessionId,
+      sql,
+      database: database ?? null,
+      maxRows,
+      timeoutSecs,
+    }),
 
   listDatabasesForParams: (params: ConnectParams) =>
     invoke<string[]>("list_databases_for_params", { params }),
@@ -190,8 +210,25 @@ export const api = {
     return invoke<void>("install_update", { channel });
   },
 
-  aiChat: (config: AiConfig, messages: AiMessage[], tools: unknown, requestId: string) =>
-    invoke<AiChatResult>("ai_chat", { config, messages, tools, requestId }),
+  aiChat: (
+    config: AiConfig,
+    messages: AiMessage[],
+    tools: unknown,
+    requestId: string,
+    onEvent?: (event: AiStreamEvent) => void,
+    toolChoice?: unknown,
+  ) => {
+    const channel = new Channel<AiStreamEvent>();
+    if (onEvent) channel.onmessage = onEvent;
+    return invoke<AiChatResult>("ai_chat", {
+      config,
+      messages,
+      tools,
+      toolChoice: toolChoice ?? null,
+      requestId,
+      onEvent: channel,
+    });
+  },
 
   aiCancel: (requestId: string) => invoke<void>("ai_cancel", { requestId }),
 

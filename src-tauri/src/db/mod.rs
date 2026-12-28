@@ -115,6 +115,15 @@ pub struct TableColumnRef {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ColumnSearchHit {
+    pub table_name: String,
+    pub column_name: String,
+    pub column_type: String,
+    pub comment: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ColumnInfo {
     pub name: String,
     pub ordinal: u64,
@@ -467,6 +476,62 @@ pub async fn list_database_columns(
         .collect()
 }
 
+pub async fn search_columns(
+    pool: &MySqlPool,
+    database: &str,
+    keyword: &str,
+    limit: u32,
+) -> Result<Vec<ColumnSearchHit>, DbError> {
+    let terms: Vec<String> = keyword
+        .split_whitespace()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let rows = sqlx::query(
+        "SELECT CONVERT(table_name USING utf8mb4) AS table_name, \
+         CONVERT(column_name USING utf8mb4) AS column_name, \
+         CONVERT(column_type USING utf8mb4) AS column_type, \
+         CONVERT(column_comment USING utf8mb4) AS column_comment \
+         FROM information_schema.columns \
+         WHERE table_schema = ? \
+         ORDER BY table_name, ordinal_position",
+    )
+    .bind(database)
+    .fetch_all(pool)
+    .await?;
+
+    let cap = limit.clamp(1, 200) as usize;
+    let mut hits = Vec::new();
+    for row in &rows {
+        let table_name = text_cell(row, 0)?;
+        let column_name = text_cell(row, 1)?;
+        let column_type = text_cell(row, 2)?;
+        let comment = raw_text_cell(row, 3)?.unwrap_or_default();
+        let hay = format!(
+            "{} {} {}",
+            table_name.to_lowercase(),
+            column_name.to_lowercase(),
+            comment.to_lowercase()
+        );
+        if terms.iter().any(|term| hay.contains(term)) {
+            hits.push(ColumnSearchHit {
+                table_name,
+                column_name,
+                column_type,
+                comment,
+            });
+            if hits.len() >= cap {
+                break;
+            }
+        }
+    }
+    Ok(hits)
+}
+
 pub async fn list_indexes(
     pool: &MySqlPool,
     database: &str,
@@ -677,6 +742,63 @@ fn is_blob_type(type_name: &str) -> bool {
         type_name,
         "BINARY" | "VARBINARY" | "TINYBLOB" | "BLOB" | "MEDIUMBLOB" | "LONGBLOB"
     )
+}
+
+/// Runs one read-only SQL statement for the AI agent with a hard row cap and timeout,
+/// so an exploratory query without `LIMIT` can never freeze the app or exhaust memory.
+pub async fn run_ai_sql(
+    pool: &MySqlPool,
+    database: Option<&str>,
+    sql: &str,
+    max_rows: usize,
+    timeout_secs: u64,
+) -> Result<QueryResult, DbError> {
+    let start = Instant::now();
+    let sql = sql.trim();
+    if sql.is_empty() {
+        return Err(DbError::new(tr("请输入要执行的 SQL", "Enter SQL to execute")));
+    }
+    if statement_kind(sql) != StatementKind::Rows {
+        return Err(DbError::new(tr(
+            "AI 只允许执行只读查询",
+            "AI may only execute read-only queries",
+        )));
+    }
+
+    let timeout_dur = std::time::Duration::from_secs(timeout_secs.clamp(1, 60));
+    let fut = async {
+        let mut conn = pool.acquire().await?;
+        if let Some(db) = database.map(str::trim).filter(|db| !db.is_empty()) {
+            sqlx::raw_sql(AssertSqlSafe(format!("USE {}", quote_ident(db))))
+                .execute(&mut *conn)
+                .await?;
+        }
+        let (mut columns, rows, truncated) =
+            collect_rows(&mut *conn, sql, &[], max_rows.clamp(1, 500)).await?;
+        if columns.is_empty() {
+            columns = prepared_columns(&mut *conn, sql).await;
+        }
+        Ok::<_, DbError>((columns, rows, truncated))
+    };
+
+    let (columns, rows, truncated) = tokio::time::timeout(timeout_dur, fut)
+        .await
+        .map_err(|_| {
+            DbError::new(if is_en() {
+                format!("Query timed out after {timeout_secs}s")
+            } else {
+                format!("查询超过 {timeout_secs} 秒已超时中止")
+            })
+        })??;
+
+    Ok(QueryResult {
+        columns,
+        rows,
+        truncated,
+        rows_affected: None,
+        last_insert_id: None,
+        elapsed_ms: elapsed_ms(start),
+    })
 }
 
 /// Runs one statement typed by the user.
