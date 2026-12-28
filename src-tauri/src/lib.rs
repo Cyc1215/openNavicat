@@ -6,7 +6,134 @@ pub mod updater;
 
 use db::{AppState, ConnectParams, QueryResult, SessionInfo, TablePage};
 use error::DbError;
-use tauri::State;
+use serde::Serialize;
+use tauri::{Manager, State};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    name: String,
+    version: String,
+    build_commit: String,
+    build_profile: String,
+    platform: String,
+    tauri_version: String,
+    data_dir: String,
+}
+
+const ALLOWED_EXTERNAL_URLS: &[&str] = &[
+    "https://github.com/Cyc1215/openNavicat",
+    "https://github.com/Cyc1215/openNavicat/issues",
+    "https://gitee.com/cyclone12/open-navicat",
+];
+
+fn resolve_data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, DbError> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = app.path().home_dir() {
+            let webkit_dir = home
+                .join("Library")
+                .join("WebKit")
+                .join(&app.config().identifier);
+            if webkit_dir.exists() {
+                return Ok(webkit_dir);
+            }
+        }
+    }
+    app.path()
+        .app_local_data_dir()
+        .map_err(|error| DbError::new(error.to_string()))
+}
+
+fn format_platform() -> String {
+    let os = match std::env::consts::OS {
+        "windows" => "Windows",
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    };
+    format!("{os} {}", std::env::consts::ARCH)
+}
+
+#[tauri::command]
+fn get_app_info(app: tauri::AppHandle) -> Result<AppInfo, DbError> {
+    let pkg = app.package_info();
+    let data_dir = resolve_data_dir(&app)?
+        .to_string_lossy()
+        .replace('\\', "/");
+    Ok(AppInfo {
+        name: pkg.name.clone(),
+        version: pkg.version.to_string(),
+        build_commit: option_env!("OPEN_NAVICAT_BUILD_COMMIT")
+            .unwrap_or("unknown")
+            .to_string(),
+        build_profile: if cfg!(debug_assertions) {
+            "debug".to_string()
+        } else {
+            "release".to_string()
+        },
+        platform: format_platform(),
+        tauri_version: tauri::VERSION.to_string(),
+        data_dir,
+    })
+}
+
+#[tauri::command]
+fn open_data_dir(app: tauri::AppHandle) -> Result<(), DbError> {
+    let dir = resolve_data_dir(&app)?;
+    if !dir.exists() {
+        std::fs::create_dir_all(&dir).map_err(|error| DbError::new(error.to_string()))?;
+    }
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("explorer");
+        c.arg(&dir);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(&dir);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&dir);
+        c
+    };
+    cmd.spawn()
+        .map_err(|error| DbError::new(error.to_string()))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), DbError> {
+    if !ALLOWED_EXTERNAL_URLS.contains(&url.as_str()) {
+        return Err(DbError::new(i18n::tr("不支持打开该链接", "URL is not allowed")));
+    }
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", &url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(&url);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&url);
+        c
+    };
+    cmd.spawn()
+        .map_err(|error| DbError::new(error.to_string()))?;
+    Ok(())
+}
 
 #[tauri::command]
 async fn connect_mysql(
@@ -492,6 +619,9 @@ pub fn run() {
             duplicate_table,
             show_main_window,
             set_locale,
+            get_app_info,
+            open_data_dir,
+            open_external_url,
             updater::check_update,
             updater::install_update,
             ai::ai_chat,

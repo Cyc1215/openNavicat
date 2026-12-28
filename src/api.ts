@@ -4,6 +4,7 @@ import type {
   AiConfig,
   AiMessage,
   AiStreamEvent,
+  AppInfo,
   CharsetInfo,
   ColumnSearchHit,
   DatabaseMeta,
@@ -236,4 +237,7 @@ export const api = {
     invoke<string>("ai_test_connection", { config }),
 
   setLocale: (locale: string) => invoke<void>("set_locale", { locale }),
+  getAppInfo: () => invoke<AppInfo>("get_app_info"),
+  openDataDir: () => invoke<void>("open_data_dir"),
+  openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
 };

@@ -97,7 +97,20 @@ export const enUS: Record<MessageKey, string> = {
   // About Modal
   "about.title": "About openNavicat",
   "about.version": "Version 0.1.4",
-  "about.desc": "MySQL / MariaDB database management tool",
+  "about.desc": "Lightweight open-source MySQL / MariaDB database management tool",
+  "about.build": "Build #{commit} ({profile})",
+  "about.platform": "Platform: {platform}",
+  "about.runtime": "Runtime: Tauri {version}",
+  "about.dataDir": "Config directory: {path}",
+  "about.openDataDir": "Open Config Directory",
+  "about.repository": "GitHub",
+  "about.reportIssue": "Report Issue",
+  "about.copyright": "Copyright © 2026 openNavicat contributors",
+  "about.license": "Licensed under the MIT License",
+  "about.stack": "Built with Tauri 2, React, and Rust (sqlx)",
+  "about.copyInfo": "Copy about info",
+  "about.copied": "Copied",
+  "about.copyFailed": "Copy failed",
 
   // Settings Modal
   "settings.title": "Settings",

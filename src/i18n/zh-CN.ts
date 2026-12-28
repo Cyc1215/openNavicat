@@ -95,7 +95,20 @@ export const zhCN = {
   // About Modal
   "about.title": "关于 openNavicat",
   "about.version": "版本 0.1.4",
-  "about.desc": "MySQL / MariaDB 数据库管理工具",
+  "about.desc": "轻量级 MySQL / MariaDB 开源数据库管理工具",
+  "about.build": "构建 #{commit} ({profile})",
+  "about.platform": "平台：{platform}",
+  "about.runtime": "运行时：Tauri {version}",
+  "about.dataDir": "配置目录：{path}",
+  "about.openDataDir": "打开配置目录",
+  "about.repository": "GitHub 仓库",
+  "about.reportIssue": "报告问题",
+  "about.copyright": "Copyright © 2026 openNavicat contributors",
+  "about.license": "基于 MIT License 许可发布",
+  "about.stack": "基于 Tauri 2、React 与 Rust (sqlx) 构建",
+  "about.copyInfo": "复制版本信息",
+  "about.copied": "已复制",
+  "about.copyFailed": "复制失败",
 
   // Settings Modal
   "settings.title": "设置",

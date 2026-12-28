@@ -59,6 +59,16 @@ export interface UpdateProgress {
   total: number | null;
 }
 
+export interface AppInfo {
+  name: string;
+  version: string;
+  buildCommit: string;
+  buildProfile: string;
+  platform: string;
+  tauriVersion: string;
+  dataDir: string;
+}
+
 export type DbType = "mysql" | "mariadb";
 
 export interface SessionInfo {
