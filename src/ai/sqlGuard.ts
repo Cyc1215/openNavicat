@@ -75,20 +75,16 @@ export function isReadOnlyQuery(sql: string): boolean {
 }
 
 const FENCED_BLOCK = /```[ \t]*(\w+)?[ \t]*\r?\n([\s\S]*?)```/g;
+const SQL_LANGS = new Set(["sql", "mysql", "mariadb"]);
 
-/** Pulls the first SQL-looking fenced block (or the whole text) out of a model reply. */
+/** Pulls the first explicitly tagged SQL block out of a model reply. */
 export function extractSql(text: string): string | null {
-  let fallback: string | null = null;
   for (const match of text.matchAll(FENCED_BLOCK)) {
     const lang = (match[1] ?? "").toLowerCase();
     const body = match[2].trim();
-    if (!body) continue;
-    if (lang === "sql" || lang === "mysql" || lang === "mariadb") return body;
-    if (fallback === null) fallback = body;
+    if (body && SQL_LANGS.has(lang)) return body;
   }
-  if (fallback !== null) return fallback;
-  const trimmed = text.trim();
-  return /^(select|with|show|desc|describe|explain)\b/i.test(trimmed) ? trimmed : null;
+  return null;
 }
 
 /** The reply with fenced SQL blocks removed, for showing the prose part alone. */
