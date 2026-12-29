@@ -530,6 +530,54 @@ async fn duplicate_table(
 }
 
 #[tauri::command]
+async fn get_table_meta(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+) -> Result<db::ops::TableMeta, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::get_table_meta(&pool, &database, &table).await
+}
+
+#[tauri::command]
+async fn update_table_row(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+    changes: Vec<db::ops::CellChange>,
+    keys: Vec<db::ops::RowKey>,
+) -> Result<db::ops::RowEditOutcome, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::update_table_row(&pool, &database, &table, &changes, &keys).await
+}
+
+#[tauri::command]
+async fn insert_table_row(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+    values: Vec<db::ops::CellChange>,
+) -> Result<db::ops::RowEditOutcome, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::insert_table_row(&pool, &database, &table, &values).await
+}
+
+#[tauri::command]
+async fn delete_table_rows(
+    state: State<'_, AppState>,
+    session_id: String,
+    database: String,
+    table: String,
+    rows: Vec<Vec<db::ops::RowKey>>,
+) -> Result<db::ops::RowEditOutcome, DbError> {
+    let pool = state.pool(&session_id).await?;
+    db::ops::delete_table_rows(&pool, &database, &table, &rows).await
+}
+
+#[tauri::command]
 fn set_locale(locale: String) {
     i18n::set_locale(&locale);
 }
@@ -617,6 +665,10 @@ pub fn run() {
             truncate_table,
             drop_table,
             duplicate_table,
+            get_table_meta,
+            update_table_row,
+            insert_table_row,
+            delete_table_rows,
             show_main_window,
             set_locale,
             get_app_info,

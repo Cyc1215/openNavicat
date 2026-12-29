@@ -250,6 +250,99 @@ table.grid.structure td.wrap-cell {
   word-break: break-all;
 }
 
+/* In-place editing */
+
+.grid-scroll:focus,
+.grid-scroll:focus-visible {
+  outline: none;
+}
+
+.grid-scroll.editable table.grid tbody td:not(.row-number):not(.readonly) {
+  cursor: cell;
+}
+
+table.grid td.editing {
+  padding: 0;
+}
+
+.cell-editor {
+  display: block;
+  width: 100%;
+  min-width: 140px;
+  margin: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  line-height: 18px;
+  box-sizing: border-box;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.cell-editor:focus-visible {
+  outline: none;
+}
+
+table.grid tbody tr.row-pending td:not(.row-number) {
+  background: var(--selection-soft);
+}
+
+table.grid tbody tr.row-pending td.row-number {
+  color: var(--accent-bright);
+  font-weight: 600;
+}
+
+.grid-edit-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.grid-edit-bar.pending {
+  background: var(--panel-sunken);
+  color: var(--muted);
+}
+
+.grid-edit-bar.error {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.grid-edit-spacer {
+  flex: 1;
+}
+
+.grid-edit-bar button {
+  flex: none;
+  padding: 3px 12px;
+  border-radius: 3px;
+  color: var(--muted);
+}
+
+.grid-edit-bar button:not(:disabled):hover {
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.grid-edit-bar button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.grid-edit-bar button.primary:not(:disabled):hover {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+
 /* Objects table */
 
 table.grid.objects-table {

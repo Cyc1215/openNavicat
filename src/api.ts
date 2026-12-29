@@ -5,6 +5,7 @@ import type {
   AiMessage,
   AiStreamEvent,
   AppInfo,
+  CellChange,
   CharsetInfo,
   ColumnSearchHit,
   DatabaseMeta,
@@ -19,12 +20,15 @@ import type {
   IndexInfo,
   PickedFile,
   QueryResult,
+  RowEditOutcome,
+  RowKey,
   SessionInfo,
   SqlDumpContent,
   SyncExecOutcome,
   TableColumnRef,
   TableDiff,
   TableInfo,
+  TableMeta,
   TablePage,
   UpdateCheckOutcome,
   UpdateProgress,
@@ -74,6 +78,30 @@ export const api = {
 
   runSql: (sessionId: string, sql: string, database?: string | null) =>
     invoke<QueryResult>("run_sql", { sessionId, sql, database: database ?? null }),
+
+  getTableMeta: (sessionId: string, database: string, table: string) =>
+    invoke<TableMeta>("get_table_meta", { sessionId, database, table }),
+
+  updateTableRow: (
+    sessionId: string,
+    database: string,
+    table: string,
+    changes: CellChange[],
+    keys: RowKey[],
+  ) =>
+    invoke<RowEditOutcome>("update_table_row", {
+      sessionId,
+      database,
+      table,
+      changes,
+      keys,
+    }),
+
+  insertTableRow: (sessionId: string, database: string, table: string, values: CellChange[]) =>
+    invoke<RowEditOutcome>("insert_table_row", { sessionId, database, table, values }),
+
+  deleteTableRows: (sessionId: string, database: string, table: string, rows: RowKey[][]) =>
+    invoke<RowEditOutcome>("delete_table_rows", { sessionId, database, table, rows }),
 
   runAiSql: (
     sessionId: string,

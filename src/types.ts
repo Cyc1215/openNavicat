@@ -27,6 +27,33 @@ export interface TablePage {
   sql: string;
 }
 
+export interface TableMeta {
+  /** `BASE TABLE` or `VIEW`. */
+  kind: string;
+  comment: string | null;
+}
+
+/** One column written by a grid edit; `null` stores SQL NULL. */
+export interface CellChange {
+  column: string;
+  value: string | null;
+}
+
+/** A primary key column and the value identifying one row. */
+export interface RowKey {
+  column: string;
+  value: string;
+}
+
+export interface RowEditOutcome {
+  /** Rows an `UPDATE` matched, not only those whose values changed. */
+  rowsAffected: number;
+  lastInsertId: string | null;
+}
+
+/** A grid edit either completed, or failed with the error that keeps the editor open. */
+export type MutationResult = { ok: true; outcome: RowEditOutcome } | { ok: false; error: DbError };
+
 export type FilterOp =
   | "="
   | "!="

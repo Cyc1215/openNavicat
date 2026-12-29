@@ -282,3 +282,169 @@ async fn compare_schema_syncs_tables_columns_and_indexes() -> TestResult<()> {
     result?;
     Ok(())
 }
+
+#[tokio::test]
+async fn edits_rows_from_the_data_grid() -> TestResult<()> {
+    let Some(pool) = open_pool().await else {
+        return Ok(());
+    };
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let schema = format!("open_navicat_edit_{nanos:x}");
+
+    let result: TestResult<()> = async {
+        db::run_sql(&pool, None, &format!("CREATE DATABASE `{schema}`")).await?;
+        db::run_sql(
+            &pool,
+            None,
+            &format!(
+                "CREATE TABLE `{schema}`.tag (
+                    id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+                    seq INT NOT NULL AUTO_INCREMENT,
+                    name VARCHAR(50) NOT NULL,
+                    note VARCHAR(50) NULL,
+                    name_len INT GENERATED ALWAYS AS (CHAR_LENGTH(name)) STORED,
+                    UNIQUE KEY (seq)
+                )"
+            ),
+        )
+        .await?;
+        db::run_sql(
+            &pool,
+            None,
+            &format!(
+                "INSERT INTO `{schema}`.tag (id, name) VALUES (1, 'a'), (18446744073709551615, 'big')"
+            ),
+        )
+        .await?;
+
+        assert_eq!(
+            db::ops::get_table_meta(&pool, &schema, "tag").await?.kind,
+            "BASE TABLE"
+        );
+
+        let key = |id: &str| {
+            vec![db::ops::RowKey {
+                column: "id".into(),
+                value: id.into(),
+            }]
+        };
+        let change = |column: &str, value: Option<&str>| db::ops::CellChange {
+            column: column.into(),
+            value: value.map(str::to_string),
+        };
+
+        // Values cross as text, so a BIGINT id beyond 2^53 still locates its row exactly.
+        let updated = db::ops::update_table_row(
+            &pool,
+            &schema,
+            "tag",
+            &[change("name", Some("你好 'quoted'")), change("note", None)],
+            &key("18446744073709551615"),
+        )
+        .await?;
+        // CLIENT_FOUND_ROWS is on: the match counts even when a value does not change.
+        assert_eq!(updated.rows_affected, 1);
+
+        let page = db::fetch_table_page(&pool, &schema, "tag", 0, 10, &[]).await?;
+        let position = |name: &str| page.columns.iter().position(|c| c.name == name).unwrap();
+        assert_eq!(page.rows[1][position("name")], json!("你好 'quoted'"));
+        // The generated column followed once the page was re-read.
+        assert_eq!(page.rows[1][position("name_len")], json!(11));
+
+        // A key that matches nothing reports zero rows instead of failing.
+        let gone = db::ops::update_table_row(
+            &pool,
+            &schema,
+            "tag",
+            &[change("name", Some("x"))],
+            &key("42"),
+        )
+        .await?;
+        assert_eq!(gone.rows_affected, 0);
+
+        // The grid never edits the key itself, and the server refuses generated columns.
+        assert!(db::ops::update_table_row(
+            &pool,
+            &schema,
+            "tag",
+            &[change("id", Some("5"))],
+            &key("1")
+        )
+        .await
+        .is_err());
+        assert!(db::ops::update_table_row(
+            &pool,
+            &schema,
+            "tag",
+            &[change("name_len", Some("1"))],
+            &key("1")
+        )
+        .await
+        .is_err());
+
+        // A new row: the untouched auto-increment column takes its generated value.
+        let inserted = db::ops::insert_table_row(
+            &pool,
+            &schema,
+            "tag",
+            &[
+                change("id", Some("10")),
+                change("name", Some("c")),
+                change("note", None),
+            ],
+        )
+        .await?;
+        assert_eq!(inserted.rows_affected, 1);
+        assert_eq!(inserted.last_insert_id.as_deref(), Some("3"));
+        // `name` is NOT NULL without a default, so an entirely empty row is rejected.
+        assert!(db::ops::insert_table_row(&pool, &schema, "tag", &[])
+            .await
+            .is_err());
+
+        let deleted =
+            db::ops::delete_table_rows(&pool, &schema, "tag", &[key("1"), key("10"), key("9")])
+                .await?;
+        assert_eq!(deleted.rows_affected, 2);
+        let page = db::fetch_table_page(&pool, &schema, "tag", 0, 10, &[]).await?;
+        assert_eq!(page.total_rows, json!(1));
+
+        // Views and keyless tables have no PRIMARY entry in the statistics, so the grid
+        // cannot locate their rows.
+        db::run_sql(&pool, None, &format!("CREATE TABLE `{schema}`.keyless (a INT)")).await?;
+        db::run_sql(
+            &pool,
+            None,
+            &format!("CREATE VIEW `{schema}`.v_tag AS SELECT * FROM `{schema}`.tag"),
+        )
+        .await?;
+        assert_eq!(
+            db::ops::get_table_meta(&pool, &schema, "v_tag").await?.kind,
+            "VIEW"
+        );
+        for table in ["keyless", "v_tag"] {
+            assert!(db::ops::update_table_row(
+                &pool,
+                &schema,
+                table,
+                &[change("name", Some("x"))],
+                &[db::ops::RowKey {
+                    column: "id".into(),
+                    value: "1".into()
+                }]
+            )
+            .await
+            .is_err());
+        }
+        assert!(db::ops::get_table_meta(&pool, &schema, "missing").await.is_err());
+
+        Ok(())
+    }
+    .await;
+
+    let _ = db::run_sql(&pool, None, &format!("DROP DATABASE IF EXISTS `{schema}`")).await;
+    result?;
+    Ok(())
+}

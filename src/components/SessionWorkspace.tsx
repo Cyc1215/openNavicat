@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -10,21 +11,26 @@ import {
 import { api, toDbError } from "../api";
 import { formatLocaleNumber, t as translateGlobal, useI18n } from "../i18n";
 import type {
+  Cell,
+  CellChange,
   ColumnInfo,
   DbError,
   DbType,
   FilterCondition,
   FilterOp,
   IndexInfo,
+  MutationResult,
   QueryResult,
+  RowKey,
   SessionInfo,
   SqlBatchRow,
   TableInfo,
+  TableMeta,
   TablePage,
 } from "../types";
 import ColumnsTable from "./ColumnsTable";
 import IndexTable from "./IndexTable";
-import ResultGrid from "./ResultGrid";
+import ResultGrid, { type PendingValue } from "./ResultGrid";
 import SqlEditor from "./SqlEditor";
 
 type TableTab = "data" | "structure" | "index";
@@ -477,6 +483,20 @@ function formatTotal(total: number | string): string {
 
 function pageCount(total: number | string): number {
   return Math.max(1, Math.ceil(Number(total) / PAGE_SIZE));
+}
+
+/** Whether `extra` marks a generated column. `DEFAULT_GENERATED` alone only describes the default. */
+function isGeneratedColumn(extra: string): boolean {
+  return /^(VIRTUAL|STORED|PERSISTENT)\b|\bGENERATED\b/i.test(
+    extra.replace(/\bDEFAULT_GENERATED\b/gi, ""),
+  );
+}
+
+/** Primary key types that cannot be matched safely from grid display text. */
+function isUnsupportedKeyType(columnType: string): boolean {
+  return /^(bit|binary|varbinary|tinyblob|blob|mediumblob|longblob|geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection|vector)\b/i.test(
+    columnType.trim(),
+  );
 }
 
 function describeResult(result: QueryResult | TablePage): string {
@@ -1590,13 +1610,15 @@ function TableTabPane({
   const [dataLoad, setDataLoad] = useState<Load<TablePage>>(IDLE);
   const [structureLoad, setStructureLoad] = useState<Load<ColumnInfo[]>>(IDLE);
   const [indexLoad, setIndexLoad] = useState<Load<IndexInfo[]>>(IDLE);
-  const [tableComment, setTableComment] = useState<string | null>(null);
-  const [primaryKeys, setPrimaryKeys] = useState<string[]>([]);
+  const [tableMeta, setTableMeta] = useState<TableMeta | null>(null);
+  const [columnMeta, setColumnMeta] = useState<ColumnInfo[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterDrafts, setFilterDrafts] = useState<FilterCondition[]>([]);
   const [appliedFilters, setAppliedFilters] = useState<FilterCondition[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  /** Increments to ask the grid for a new pending row. */
+  const [newRowRequest, setNewRowRequest] = useState(0);
 
   useEffect(() => {
     if (!menu) return;
@@ -1631,54 +1653,84 @@ function TableTabPane({
   useEffect(() => {
     let cancelled = false;
     api
-      .listColumns(sessionId, database, table)
-      .then((cols) => {
-        if (!cancelled) {
-          setPrimaryKeys(cols.filter((col) => col.key === "PRI").map((col) => col.name));
-        }
+      .getTableMeta(sessionId, database, table)
+      .then((meta) => {
+        if (!cancelled) setTableMeta(meta);
       })
       .catch(() => {
-        if (!cancelled) setPrimaryKeys([]);
+        if (!cancelled) setTableMeta(null);
+      });
+    api
+      .listColumns(sessionId, database, table)
+      .then((cols) => {
+        if (!cancelled) setColumnMeta(cols);
+      })
+      .catch(() => {
+        if (!cancelled) setColumnMeta([]);
       });
     return () => {
       cancelled = true;
     };
   }, [sessionId, database, table, dataVersion]);
 
+  const primaryKeyCols = useMemo(
+    () => columnMeta.filter((col) => col.key === "PRI"),
+    [columnMeta],
+  );
+  const primaryKeys = useMemo(
+    () => primaryKeyCols.map((col) => col.name),
+    [primaryKeyCols],
+  );
+  // The grid locates rows by primary key, so only base tables with safe key types can be edited.
+  const editable =
+    tableMeta?.kind === "BASE TABLE" &&
+    primaryKeyCols.length > 0 &&
+    primaryKeyCols.every((col) => !isUnsupportedKeyType(col.columnType));
+  // Columns the server computes itself, and the key the grid needs to locate the row.
+  const readOnlyColumns = useMemo(
+    () =>
+      columnMeta
+        .filter((col) => col.key === "PRI" || isGeneratedColumn(col.extra))
+        .map((col) => col.name),
+    [columnMeta],
+  );
+
+  /** Fetches the current page. A silent fetch follows a grid edit and keeps the rows on screen. */
+  const loadTablePage = useCallback(
+    (silent: boolean): Promise<TablePage | null> => {
+      const request = ++dataRequest.current;
+      if (!silent) setDataLoad({ status: "loading" });
+      return api
+        .fetchTablePage(sessionId, database, table, page * PAGE_SIZE, PAGE_SIZE, appliedFilters)
+        .then((result) => {
+          if (request === dataRequest.current) setDataLoad({ status: "done", data: result });
+          return result;
+        })
+        .catch((error: unknown) => {
+          if (request === dataRequest.current && !silent) {
+            setDataLoad({ status: "error", error: toDbError(error) });
+          }
+          return null;
+        });
+    },
+    [sessionId, database, table, page, appliedFilters],
+  );
+
   useEffect(() => {
     const request = ++dataRequest.current;
 
     if (tableTab === "data") {
-      setDataLoad({ status: "loading" });
-      api
-        .fetchTablePage(sessionId, database, table, page * PAGE_SIZE, PAGE_SIZE, appliedFilters)
-        .then((result) => {
-          if (request === dataRequest.current) setDataLoad({ status: "done", data: result });
-        })
-        .catch((error: unknown) => {
-          if (request === dataRequest.current) {
-            setDataLoad({ status: "error", error: toDbError(error) });
-          }
-        });
+      void loadTablePage(false);
       return;
     }
 
     if (tableTab === "structure") {
       setStructureLoad({ status: "loading" });
       api
-        .listTables(sessionId, database)
-        .then((tables) => {
-          if (request === dataRequest.current) {
-            setTableComment(tables.find((item) => item.name === table)?.comment ?? null);
-          }
-        })
-        .catch(() => {});
-      api
         .listColumns(sessionId, database, table)
         .then((result) => {
           if (request === dataRequest.current) {
             setStructureLoad({ status: "done", data: result });
-            setPrimaryKeys(result.filter((col) => col.key === "PRI").map((col) => col.name));
           }
         })
         .catch((error: unknown) => {
@@ -1702,10 +1754,107 @@ function TableTabPane({
           setIndexLoad({ status: "error", error: toDbError(error) });
         }
       });
-  }, [sessionId, database, table, tableTab, page, dataVersion, appliedFilters]);
+  }, [sessionId, database, table, tableTab, page, dataVersion, appliedFilters, loadTablePage]);
 
   const pages = dataLoad.status === "done" ? pageCount(dataLoad.data.totalRows) : 1;
   const resultColumnNames = dataLoad.status === "done" ? dataLoad.data.columns.map((c) => c.name) : [];
+
+  /** Primary key values of one grid row; empty when a key column is missing from the page. */
+  function rowKeysOf(row: Cell[] | undefined): RowKey[] {
+    if (!row || dataLoad.status !== "done") return [];
+    const keys: RowKey[] = [];
+    for (const name of primaryKeys) {
+      const index = dataLoad.data.columns.findIndex((column) => column.name === name);
+      const value = index >= 0 ? row[index] : null;
+      if (value === null || value === undefined) return [];
+      if (typeof value === "string" && (value.startsWith("[BLOB ") || value === "<unreadable>")) {
+        return [];
+      }
+      keys.push({ column: name, value: String(value) });
+    }
+    return keys;
+  }
+
+  function editFailure(message: string): MutationResult {
+    return { ok: false, error: { message, code: null } };
+  }
+
+  async function updateCell(
+    row: number,
+    column: number,
+    value: string | null,
+  ): Promise<MutationResult> {
+    const data = dataLoad.status === "done" ? dataLoad.data : null;
+    if (!data) return editFailure(t("common.loadFailed"));
+    const keys = rowKeysOf(data.rows[row]);
+    if (keys.length === 0) return editFailure(t("grid.edit.rowNotLocated"));
+    try {
+      const outcome = await api.updateTableRow(
+        sessionId,
+        database,
+        table,
+        [{ column: data.columns[column].name, value }],
+        keys,
+      );
+      // Show the typed value at once when the row matched; the reload below replaces it with
+      // what the server stored.
+      if (outcome.rowsAffected > 0) {
+        const rows = data.rows.map((cells, index) =>
+          index === row ? cells.map((cell, i) => (i === column ? value : cell)) : cells,
+        );
+        setDataLoad((prev) =>
+          prev.status !== "done" || prev.data !== data
+            ? prev
+            : { status: "done", data: { ...data, rows } },
+        );
+      }
+      await loadTablePage(true);
+      return { ok: true, outcome };
+    } catch (error) {
+      return { ok: false, error: toDbError(error) };
+    }
+  }
+
+  async function insertRow(values: PendingValue[]): Promise<MutationResult> {
+    const data = dataLoad.status === "done" ? dataLoad.data : null;
+    if (!data) return editFailure(t("common.loadFailed"));
+    const changes: CellChange[] = values.map(({ column, value }) => ({
+      column: data.columns[column]?.name ?? "",
+      value,
+    }));
+    if (changes.some((change) => change.column === "")) {
+      return editFailure(t("grid.edit.rowNotLocated"));
+    }
+    try {
+      const outcome = await api.insertTableRow(sessionId, database, table, changes);
+      await loadTablePage(true);
+      return { ok: true, outcome };
+    } catch (error) {
+      return { ok: false, error: toDbError(error) };
+    }
+  }
+
+  async function deleteRows(rowIndices: number[]): Promise<MutationResult> {
+    const data = dataLoad.status === "done" ? dataLoad.data : null;
+    if (!data) return editFailure(t("common.loadFailed"));
+    const rows = rowIndices.map((index) => rowKeysOf(data.rows[index]));
+    if (rows.length === 0 || rows.some((keys) => keys.length === 0)) {
+      return editFailure(t("grid.edit.rowNotLocated"));
+    }
+    try {
+      const outcome = await api.deleteTableRows(sessionId, database, table, rows);
+      // Removing the last rows of the last page leaves that page empty.
+      const remaining = Number(data.totalRows) - outcome.rowsAffected;
+      if (page > 0 && page >= pageCount(remaining)) {
+        setPage(pageCount(remaining) - 1);
+      } else {
+        await loadTablePage(true);
+      }
+      return { ok: true, outcome };
+    } catch (error) {
+      return { ok: false, error: toDbError(error) };
+    }
+  }
 
   function toggleFilterPanel() {
     if (!filterOpen && filterDrafts.length === 0) {
@@ -1777,12 +1926,22 @@ function TableTabPane({
           </button>
         </div>
         {tableTab === "data" && (
-          <button
-            className={`filter-toggle${filterOpen || appliedFilters.length > 0 ? " active" : ""}`}
-            onClick={toggleFilterPanel}
-          >
-            {t("workspace.table.filter")}
-          </button>
+          <>
+            <button
+              className={`filter-toggle${filterOpen || appliedFilters.length > 0 ? " active" : ""}`}
+              onClick={toggleFilterPanel}
+            >
+              {t("workspace.table.filter")}
+            </button>
+            <button
+              className="filter-toggle"
+              disabled={!editable}
+              title={editable ? undefined : t("grid.edit.notEditable")}
+              onClick={() => setNewRowRequest((request) => request + 1)}
+            >
+              {t("workspace.table.newRow")}
+            </button>
+          </>
         )}
       </div>
       {tableTab === "data" && (
@@ -1867,6 +2026,12 @@ function TableTabPane({
               table={table}
               primaryKeys={primaryKeys}
               onRefresh={() => setDataVersion((version) => version + 1)}
+              editable={editable}
+              readOnlyColumns={readOnlyColumns}
+              newRowRequest={newRowRequest}
+              onUpdateCell={updateCell}
+              onInsertRow={insertRow}
+              onDeleteRows={deleteRows}
             />
           )}
           {dataLoad.status === "error" && (
@@ -1932,9 +2097,9 @@ function TableTabPane({
                     ? t("common.ready")
                     : t("common.loadFailed")}
             </div>
-            {tableComment && (
-              <div className="status-line table-comment-right" title={tableComment}>
-                {tableComment}
+            {tableMeta?.comment && (
+              <div className="status-line table-comment-right" title={tableMeta.comment}>
+                {tableMeta.comment}
               </div>
             )}
           </div>
