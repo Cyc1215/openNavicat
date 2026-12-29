@@ -96,7 +96,7 @@ export const enUS: Record<MessageKey, string> = {
 
   // About Modal
   "about.title": "About openNavicat",
-  "about.version": "Version 0.1.4",
+  "about.version": "Version 0.2.0",
   "about.desc": "Lightweight open-source MySQL / MariaDB database management tool",
   "about.build": "Build #{commit} ({profile})",
   "about.platform": "Platform: {platform}",

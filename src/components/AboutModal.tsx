@@ -59,7 +59,7 @@ export default function AboutModal({ onClose }: { onClose: () => void }) {
     };
   }, [onClose]);
 
-  const titleText = info ? `${info.name} ${info.version}` : "openNavicat 0.1.4";
+  const titleText = info ? `${info.name} ${info.version}` : "openNavicat 0.2.0";
   const buildText = info
     ? t("about.build", { commit: info.buildCommit, profile: info.buildProfile })
     : "";

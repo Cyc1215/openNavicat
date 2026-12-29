@@ -94,7 +94,7 @@ export const zhCN = {
 
   // About Modal
   "about.title": "关于 openNavicat",
-  "about.version": "版本 0.1.4",
+  "about.version": "版本 0.2.0",
   "about.desc": "轻量级 MySQL / MariaDB 开源数据库管理工具",
   "about.build": "构建 #{commit} ({profile})",
   "about.platform": "平台：{platform}",
